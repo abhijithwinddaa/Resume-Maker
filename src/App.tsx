@@ -116,7 +116,14 @@ import { EditorScreen } from "./components/EditorScreen";
 import { ExportControls } from "./components/ExportControls";
 import { LiveScoreBadge } from "./components/LiveScoreBadge";
 import type { SharePlacement } from "./components/ShareCard";
-import { shouldAutoPromptShare } from "./utils/sharePrompt";
+import {
+  canPromptForFeedback,
+  choosePromptAfterExport,
+  recordFeedbackPrompt,
+} from "./utils/feedbackPrompt";
+import { checkUserHasSubmittedFeedback } from "./services/feedbackService";
+import { InAppBrowserBar } from "./components/InAppBrowserBar";
+import { detectInAppBrowser } from "./inAppBrowser/detect";
 import {
   applyResumeChanges,
   diffResumes,
@@ -136,8 +143,9 @@ const ShareCard = lazy(() => import("./components/ShareCard"));
 
 const CLERK_SUPABASE_TEMPLATE =
   import.meta.env.VITE_CLERK_SUPABASE_TEMPLATE || "supabase";
-const FEEDBACK_PROMPT_COOLDOWN_MS = 1000 * 60 * 60 * 24 * 14;
-const FEEDBACK_PROMPT_LAST_AT_KEY = "feedback-prompt-last-at";
+const IS_IN_APP_BROWSER =
+  typeof navigator !== "undefined" && detectInAppBrowser(navigator.userAgent) !== null;
+
 function clampPercent(value: number): number {
   return Math.max(0, Math.min(100, Math.round(value)));
 }
@@ -216,6 +224,7 @@ function App() {
     placement: SharePlacement;
     improvement?: { from: number; to: number };
   } | null>(null);
+  const [feedbackAskedAfterDownload, setFeedbackAskedAfterDownload] = useState(false);
   // Set after the export hook exists (it needs showFeedbackPanel).
   const handleExportFinishedRef = useRef<() => void>(() => {});
   const [isSettingsMenuOpen, setIsSettingsMenuOpen] = useState(false);
@@ -269,11 +278,8 @@ function App() {
     exportDocx,
     showFeedbackPanel,
     setShowFeedbackPanel,
-    pendingExportFormat,
-    setPendingExportFormat,
     feedbackInitialTab,
     setFeedbackInitialTab,
-    handleFeedbackCompleted,
     hasExported,
   } = useExport(resumeRef, {
     onExportFinished: () => handleExportFinishedRef.current(),
@@ -297,12 +303,6 @@ function App() {
         setShowTemplatePicker(false);
         setShowCoverLetter(false);
         setShowResumeManager(false);
-        if (pendingExportFormat) {
-          trackEvent("feedback_export_gate_cancelled", {
-            format: pendingExportFormat,
-          });
-          setPendingExportFormat(null);
-        }
         setShowFeedbackPanel(false);
         return;
       }
@@ -329,7 +329,7 @@ function App() {
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [pendingExportFormat, redo, undo]);
+  }, [redo, setShowFeedbackPanel, undo]);
 
   // Ref to track export state to avoid stale closures in print listeners
   const isExportingRef = useRef(isExporting);
@@ -709,26 +709,10 @@ function App() {
     // rate an app they haven't understood yet; the prompt waits for a later one.
     if (!hasSeenTour("score")) return;
 
-    let lastPromptAt = 0;
-    try {
-      lastPromptAt = Number(localStorage.getItem(FEEDBACK_PROMPT_LAST_AT_KEY));
-    } catch {
-      // ignore storage errors
-    }
+    if (!canPromptForFeedback(Date.now())) return;
+    recordFeedbackPrompt(Date.now());
 
-    if (
-      Number.isFinite(lastPromptAt) &&
-      Date.now() - lastPromptAt < FEEDBACK_PROMPT_COOLDOWN_MS
-    ) {
-      return;
-    }
-
-    try {
-      localStorage.setItem(FEEDBACK_PROMPT_LAST_AT_KEY, String(Date.now()));
-    } catch {
-      // ignore storage errors
-    }
-
+    setFeedbackAskedAfterDownload(false);
     setFeedbackInitialTab("my");
     setShowFeedbackPanel(true);
     trackEvent("feedback_prompt_shown", {
@@ -875,11 +859,22 @@ function App() {
     setPreviousScore(null);
   };
 
-  /* ── Share prompt: offered once a download has finished ── */
+  /* ── After a download: one optional request, never a condition ── */
   handleExportFinishedRef.current = () => {
-    // One prompt at a time, and only when the rules allow asking again.
-    if (showFeedbackPanel || activeTour || !shouldAutoPromptShare(Date.now())) return;
-    setShareCard({ placement: "after-export" });
+    if (showFeedbackPanel || activeTour) return;
+    void choosePromptAfterExport(user?.id, Date.now(), checkUserHasSubmittedFeedback).then(
+      (prompt) => {
+        if (prompt === "share") {
+          setShareCard({ placement: "after-export" });
+        } else if (prompt === "feedback") {
+          recordFeedbackPrompt(Date.now());
+          setFeedbackAskedAfterDownload(true);
+          setFeedbackInitialTab("my");
+          setShowFeedbackPanel(true);
+          trackEvent("feedback_prompt_shown", { trigger: "after_export" });
+        }
+      },
+    );
   };
 
   /* ── First-run guide: one tour per screen ───────────── */
@@ -901,9 +896,11 @@ function App() {
   }, [activeTour, currentTourId]);
 
   // Show each screen's guide once, after the screen settles, and never on top
-  // of a panel, a menu, or work in progress.
+  // of a panel, a menu, or work in progress. Inside Instagram and similar apps
+  // it would cover the "open in your browser" bar, so it waits to be asked.
   useEffect(() => {
     if (
+      IS_IN_APP_BROWSER ||
       !currentTourId ||
       activeTour ||
       hasSeenTour(currentTourId) ||
@@ -1856,6 +1853,7 @@ function App() {
 
       {/* Header: identity, status, and the few always-needed actions.
           Everything occasional lives in the "More" menu. */}
+      <InAppBrowserBar />
       <header className="app-header" role="banner">
         <div className="header-left">
           <a
@@ -1908,7 +1906,7 @@ function App() {
               <button
                 className="header-btn"
                 onClick={() => {
-                  setPendingExportFormat(null);
+                  setFeedbackAskedAfterDownload(false);
                   setFeedbackInitialTab("admin");
                   setShowFeedbackPanel(true);
                   trackEvent("feedback_panel_opened", { tab: "admin" });
@@ -2503,7 +2501,7 @@ function App() {
           <button
             className="floating-feedback-cta"
             onClick={() => {
-              setPendingExportFormat(null);
+              setFeedbackAskedAfterDownload(false);
               setFeedbackInitialTab("my");
               setShowFeedbackPanel(true);
               trackEvent("feedback_panel_opened", {
@@ -2542,10 +2540,8 @@ function App() {
         exportToastMessage={exportToastMessage}
         showFeedbackPanel={showFeedbackPanel}
         setShowFeedbackPanel={setShowFeedbackPanel}
-        pendingExportFormat={pendingExportFormat}
-        setPendingExportFormat={setPendingExportFormat}
         feedbackInitialTab={feedbackInitialTab}
-        handleFeedbackCompleted={handleFeedbackCompleted}
+        feedbackAskedAfterDownload={feedbackAskedAfterDownload}
       />
 
       {shareCard && (

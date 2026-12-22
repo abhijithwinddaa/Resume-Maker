@@ -1,6 +1,6 @@
 import { createElement, useState, useCallback, useEffect, useRef } from "react";
 import type { ResumeData } from "../types/resume";
-import { LOCAL_DEV_AUTH, useClerk, useUser } from "../auth";
+import { useClerk, useUser } from "../auth";
 import { useReactToPrint } from "react-to-print";
 import { useAppStore } from "../store/appStore";
 import type { TemplateCustomization } from "../types/templates";
@@ -10,11 +10,6 @@ import { normalizeResumeDataSpacing } from "../utils/resumeTextCleanup";
 import { validateForExport, autoFixTypos } from "../utils/exportValidation";
 import { trackEvent } from "../utils/analytics";
 import { recordFeatureUsage } from "../services/popularityService";
-import { checkUserHasSubmittedFeedback } from "../services/feedbackService";
-import {
-  evaluateFeedbackExportGate,
-  FEEDBACK_GATE_STATUS_ERROR_MESSAGE,
-} from "../utils/feedbackExportGate";
 import { getExperienceTier } from "../utils/experienceEstimator";
 
 type CompressionStage = "none" | "tight-spacing" | "compact" | "small-compact";
@@ -172,12 +167,10 @@ export function useExport(
   const [lastExportPageEstimate, setLastExportPageEstimate] = useState<number | null>(null);
   const [exportCustomizationOverride, setExportCustomizationOverride] = useState<Partial<TemplateCustomization> | null>(null);
 
-  // Feedback Gate State
   const [showFeedbackPanel, setShowFeedbackPanel] = useState(false);
-  const [pendingExportFormat, setPendingExportFormat] = useState<"pdf" | "docx" | null>(null);
   const [feedbackInitialTab, setFeedbackInitialTab] = useState<"my" | "community" | "admin">("my");
   
-  const feedbackGateCheckInFlightRef = useRef(false);
+  const exportInFlightRef = useRef(false);
   const exportCopyRef = useRef<ExportCopy | null>(null);
   const disposeExportCopy = useCallback(() => {
     exportCopyRef.current?.dispose();
@@ -456,84 +449,35 @@ export function useExport(
     },
   });
 
-  const requestExportWithFeedbackGate = useCallback(
-    async (format: "pdf" | "docx", exportAction: () => Promise<void>) => {
-      if (isExporting || feedbackGateCheckInFlightRef.current) return;
+  const requestExport = useCallback(
+    async (exportAction: () => Promise<void>) => {
+      // The ref also covers the moment before isExporting is set.
+      if (isExporting || exportInFlightRef.current) return;
 
       if (!user?.id) {
         openSignIn();
         return;
       }
 
-      // The gate checks the user's feedback in Supabase, which the local
-      // test user can't reach — and it fails closed, blocking every export.
-      if (LOCAL_DEV_AUTH) {
-        await exportAction();
-        return;
-      }
-
-      feedbackGateCheckInFlightRef.current = true;
-
+      exportInFlightRef.current = true;
       try {
-        const submissionState = await checkUserHasSubmittedFeedback(user.id);
-        const gateDecision = evaluateFeedbackExportGate(submissionState);
-
-        if (gateDecision.outcome === "allow-export") {
-          await exportAction();
-          return;
-        }
-
-        if (gateDecision.outcome === "block-export") {
-          setPendingExportFormat(null);
-          setShowFeedbackPanel(false);
-          setError(gateDecision.message);
-          trackEvent("feedback_export_gate_blocked", {
-            format,
-            reason: "status_check_error",
-          });
-          return;
-        }
-
-        setPendingExportFormat(format);
-        setFeedbackInitialTab("my");
-        setShowFeedbackPanel(true);
-        trackEvent("feedback_export_gate_shown", { format });
-      } catch (error) {
-        console.error("Feedback gate status check failed:", error);
-        setPendingExportFormat(null);
-        setShowFeedbackPanel(false);
-        setError(FEEDBACK_GATE_STATUS_ERROR_MESSAGE);
-        trackEvent("feedback_export_gate_blocked", {
-          format,
-          reason: "status_check_exception",
-        });
+        await exportAction();
       } finally {
-        feedbackGateCheckInFlightRef.current = false;
+        exportInFlightRef.current = false;
       }
     },
-    [isExporting, openSignIn, setError, user?.id],
+    [isExporting, openSignIn, user?.id],
   );
 
-  const exportPDF = useCallback(async () => {
-    await requestExportWithFeedbackGate("pdf", runExportPDF);
-  }, [requestExportWithFeedbackGate, runExportPDF]);
+  const exportPDF = useCallback(
+    () => requestExport(runExportPDF),
+    [requestExport, runExportPDF],
+  );
 
-  const exportDocx = useCallback(async () => {
-    await requestExportWithFeedbackGate("docx", runExportDocx);
-  }, [requestExportWithFeedbackGate, runExportDocx]);
-
-  const handleFeedbackCompleted = useCallback(() => {
-    if (!pendingExportFormat) return;
-    const format = pendingExportFormat;
-    setPendingExportFormat(null);
-    setShowFeedbackPanel(false);
-    trackEvent("feedback_export_gate_completed", { format });
-    if (format === "pdf") {
-      void runExportPDF();
-    } else if (format === "docx") {
-      void runExportDocx();
-    }
-  }, [pendingExportFormat, runExportDocx, runExportPDF]);
+  const exportDocx = useCallback(
+    () => requestExport(runExportDocx),
+    [requestExport, runExportDocx],
+  );
 
   return {
     isExporting,
@@ -544,11 +488,8 @@ export function useExport(
     exportDocx,
     showFeedbackPanel,
     setShowFeedbackPanel,
-    pendingExportFormat,
-    setPendingExportFormat,
     feedbackInitialTab,
     setFeedbackInitialTab,
-    handleFeedbackCompleted,
     hasExported,
   };
 }

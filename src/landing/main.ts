@@ -1,6 +1,7 @@
 import { initAnalytics, trackEvent, trackPageView } from "../utils/analytics";
 import { recordCampaignAttribution } from "../utils/campaignAttribution";
 import { animateCount, initInteractions } from "./interactions";
+import { mountInAppBar } from "../inAppBrowser/bar";
 import { appUrl } from "./ctaLinks";
 import { loadLandingData } from "./data";
 import type { LandingData, LandingReview } from "./types";
@@ -151,6 +152,8 @@ export function boot(): void {
   initAnalytics();
   trackPageView("/");
   recordCampaignAttribution("/");
+  const inAppHost = document.querySelector<HTMLElement>("[data-in-app-bar]");
+  if (inAppHost) mountInAppBar(inAppHost, { surface: "landing" });
   initInteractions(document);
   rewriteCtaLinks(document, location.search);
   bindCtaTracking(document);

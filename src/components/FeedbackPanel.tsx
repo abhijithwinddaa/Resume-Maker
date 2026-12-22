@@ -31,8 +31,8 @@ interface FeedbackPanelProps {
   userEmail: string;
   isAdmin: boolean;
   initialTab?: FeedbackTab;
-  requireFeedbackForDownload?: boolean;
-  onFeedbackSubmitted?: (saved: FeedbackRow) => void;
+  /** The app opened the panel itself, right after a download. */
+  askedAfterDownload?: boolean;
 }
 
 const COMMENT_MIN_LENGTH = 10;
@@ -57,8 +57,7 @@ const FeedbackPanel: React.FC<FeedbackPanelProps> = ({
   userEmail,
   isAdmin,
   initialTab = "community",
-  requireFeedbackForDownload = false,
-  onFeedbackSubmitted,
+  askedAfterDownload = false,
 }) => {
   const [activeTab, setActiveTab] = useState<FeedbackTab>(initialTab);
   const [loading, setLoading] = useState(false);
@@ -72,9 +71,10 @@ const FeedbackPanel: React.FC<FeedbackPanelProps> = ({
     emptyPopularitySnapshot,
   );
 
-  const [rating, setRating] = useState(5);
+  // 0 = not chosen yet. The person picks the rating and whether it is public.
+  const [rating, setRating] = useState(0);
   const [comment, setComment] = useState("");
-  const [isPublic, setIsPublic] = useState(true);
+  const [isPublic, setIsPublic] = useState(false);
   const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
 
   useEffect(() => {
@@ -146,6 +146,11 @@ const FeedbackPanel: React.FC<FeedbackPanelProps> = ({
     setError(null);
     setNotice(null);
 
+    if (rating < 1) {
+      setError("Please choose a star rating first.");
+      return;
+    }
+
     const trimmed = comment.trim();
     if (trimmed.length < COMMENT_MIN_LENGTH) {
       setError(
@@ -171,9 +176,9 @@ const FeedbackPanel: React.FC<FeedbackPanelProps> = ({
 
     setMyFeedback(saved);
     setNotice(
-      requireFeedbackForDownload
-        ? "Thanks. Your feedback is submitted. Continuing your download..."
-        : "Thanks. Your feedback is now visible in the community.",
+      saved.is_public
+        ? "Thanks. Your feedback is now visible in the community."
+        : "Thanks. Your feedback is saved, and only the team can see it.",
     );
     trackEvent("feedback_submitted", {
       rating: saved.rating,
@@ -181,8 +186,6 @@ const FeedbackPanel: React.FC<FeedbackPanelProps> = ({
       status: saved.status,
       is_edit: Boolean(myFeedback),
     });
-
-    onFeedbackSubmitted?.(saved);
 
     await loadCommunity();
     if (isAdmin) {
@@ -326,15 +329,10 @@ const FeedbackPanel: React.FC<FeedbackPanelProps> = ({
 
         {activeTab === "my" && (
           <section className="feedback-section">
-            {requireFeedbackForDownload && (
-              <p className="feedback-gate-note">
-                Give feedback once to unlock this download. After submitting,
-                your future downloads will work directly.
-              </p>
-            )}
-
             <p className="feedback-muted">
-              Rate your experience and share what can be improved.
+              {askedAfterDownload
+                ? "Did Resume Maker help? Your honest rating, good or bad, tells us what to fix. This is optional."
+                : "Rate your experience and share what can be improved."}
             </p>
 
             <label className="feedback-label">Your Rating</label>
@@ -364,12 +362,13 @@ const FeedbackPanel: React.FC<FeedbackPanelProps> = ({
 
             <button className="feedback-submit" onClick={handleSubmit}>
               <Check size={14} />
-              {requireFeedbackForDownload && !myFeedback
-                ? "Submit Feedback & Continue Download"
-                : myFeedback
-                  ? "Update Feedback"
-                  : "Submit Feedback"}
+              {myFeedback ? "Update Feedback" : "Submit Feedback"}
             </button>
+            {askedAfterDownload && !myFeedback && (
+              <button type="button" className="feedback-skip" onClick={onClose}>
+                Not now
+              </button>
+            )}
 
             {myFeedback?.admin_reply && (
               <div className="feedback-reply-card">

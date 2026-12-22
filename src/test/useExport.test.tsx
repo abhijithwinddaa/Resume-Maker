@@ -14,8 +14,6 @@ vi.mock("react-to-print", () => ({
 }));
 
 vi.mock("../auth", () => ({
-  // Exercise the real feedback gate, not the local-dev shortcut past it.
-  LOCAL_DEV_AUTH: false,
   useClerk: () => ({ openSignIn: openSignInSpy }),
   useUser: () => ({
     user: mockUserId
@@ -128,9 +126,7 @@ beforeEach(() => {
   printSpy.mockClear();
   openSignInSpy.mockClear();
   exportToDocxSpy.mockClear().mockResolvedValue(undefined);
-  checkFeedbackSpy
-    .mockClear()
-    .mockResolvedValue({ hasSubmitted: true, hadError: false });
+  checkFeedbackSpy.mockClear().mockResolvedValue({ hasSubmitted: false, hadError: false });
 
   useAppStore.getState().setResumeData(buildResume());
   useAppStore.getState().setError(null);
@@ -192,37 +188,29 @@ describe("export buttons", () => {
     expect(printSpy).not.toHaveBeenCalled();
   });
 
-  it("asks for feedback before the first export, then releases it", async () => {
-    checkFeedbackSpy.mockResolvedValue({
-      hasSubmitted: false,
-      hadError: false,
-    });
+  it.each(["exportPDF", "exportDocx"] as const)(
+    "%s never waits for a review",
+    async (action) => {
+      const hook = await renderExportHook(buildPreviewRef());
+
+      await act(async () => {
+        await hook.current[action]();
+      });
+
+      const exported = action === "exportPDF" ? printSpy : exportToDocxSpy;
+      expect(exported).toHaveBeenCalledTimes(1);
+      expect(checkFeedbackSpy).not.toHaveBeenCalled();
+      expect(hook.current.showFeedbackPanel).toBe(false);
+    },
+  );
+
+  it("ignores a second tap while the first export is starting", async () => {
     const hook = await renderExportHook(buildPreviewRef());
 
     await act(async () => {
-      await hook.current.exportPDF();
-    });
-
-    expect(hook.current.showFeedbackPanel).toBe(true);
-    expect(hook.current.pendingExportFormat).toBe("pdf");
-    expect(printSpy).not.toHaveBeenCalled();
-
-    await act(async () => {
-      hook.current.handleFeedbackCompleted();
+      await Promise.all([hook.current.exportPDF(), hook.current.exportPDF()]);
     });
 
     expect(printSpy).toHaveBeenCalledTimes(1);
-  });
-
-  it("surfaces an error when the feedback status cannot be verified", async () => {
-    checkFeedbackSpy.mockResolvedValue({ hasSubmitted: false, hadError: true });
-    const hook = await renderExportHook(buildPreviewRef());
-
-    await act(async () => {
-      await hook.current.exportPDF();
-    });
-
-    expect(printSpy).not.toHaveBeenCalled();
-    expect(useAppStore.getState().error).toMatch(/couldn't verify/i);
   });
 });

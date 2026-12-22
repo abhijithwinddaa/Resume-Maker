@@ -1,27 +1,23 @@
 import React from "react";
 import { useUser } from "../auth";
 import { isAdminEmail } from "../utils/adminAccess";
-import { trackEvent } from "../utils/analytics";
 import FeedbackPanel from "./FeedbackPanel";
 
 interface ExportControlsProps {
   exportToastMessage: string | null;
   showFeedbackPanel: boolean;
   setShowFeedbackPanel: (v: boolean) => void;
-  pendingExportFormat: "pdf" | "docx" | null;
-  setPendingExportFormat: (f: "pdf" | "docx" | null) => void;
   feedbackInitialTab: "my" | "community" | "admin";
-  handleFeedbackCompleted: () => void;
+  /** The app opened the panel itself, right after a download. */
+  feedbackAskedAfterDownload: boolean;
 }
 
 export const ExportControls: React.FC<ExportControlsProps> = ({
   exportToastMessage,
   showFeedbackPanel,
   setShowFeedbackPanel,
-  pendingExportFormat,
-  setPendingExportFormat,
   feedbackInitialTab,
-  handleFeedbackCompleted,
+  feedbackAskedAfterDownload,
 }) => {
   const { user } = useUser();
   const userEmail =
@@ -41,20 +37,11 @@ export const ExportControls: React.FC<ExportControlsProps> = ({
 
       {showFeedbackPanel && user?.id && userEmail && (
         <FeedbackPanel
-          onClose={() => {
-            if (pendingExportFormat) {
-              trackEvent("feedback_export_gate_cancelled", {
-                format: pendingExportFormat,
-              });
-              setPendingExportFormat(null);
-            }
-            setShowFeedbackPanel(false);
-          }}
+          onClose={() => setShowFeedbackPanel(false)}
           userId={user.id}
           userEmail={userEmail}
           isAdmin={isAdminEmail(userEmail)}
-          onFeedbackSubmitted={handleFeedbackCompleted}
-          requireFeedbackForDownload={Boolean(pendingExportFormat)}
+          askedAfterDownload={feedbackAskedAfterDownload}
           initialTab={feedbackInitialTab}
         />
       )}

@@ -330,15 +330,16 @@
   font-size: 12px;
 }
 
-.feedback-gate-note {
-  margin: 0;
-  padding: 10px 12px;
-  border: 1px solid rgba(37, 99, 235, 0.3);
-  border-radius: 8px;
-  background: rgba(37, 99, 235, 0.08);
-  color: #1e3a8a;
-  font-size: 12px;
-  line-height: 1.4;
+.feedback-skip {
+  width: fit-content;
+  padding: 9px 4px;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary, #64748b);
+  font: inherit;
+  font-size: 13px;
+  text-decoration: underline;
+  cursor: pointer;
 }
 
 .feedback-muted,
