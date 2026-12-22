@@ -3,11 +3,13 @@
 > Resume Maker is a free web app that scores a resume against a job description, shows matched and missing keywords, and rewrites bullets with AI that is built not to invent experience or numbers. The user approves every AI change before it is applied. Built for students, fresh graduates and early-career job seekers, with a focus on India.
 
 Primary URL: https://resume.batturaj.in/
+Free check, no sign-in: https://resume.batturaj.in/check/
 App: https://resume.batturaj.in/app/
-Price: free, no paid plan. Sign-in is required to use the app.
+Price: free, no paid plan. The check needs no sign-in. The editor and downloads need one.
 
 ## What it does
 
+- Free check without signing in: pick a fresher job (Java, Python, web, data, testing, cloud, design and more) or paste a job post, add a PDF or text, and get a score out of 100 with up to three things to fix first. It runs inside the browser, uses no AI, and the resume is not uploaded.
 - Reads a resume from a PDF (scanned PDFs work through OCR) or pasted text and turns it into an editable form with a live preview.
 - Scores the resume against a pasted job description: a score out of 100 with matched and missing keywords. A self score works without a job description.
 - Live check: an on-device score that updates while typing and uses no AI.
@@ -39,6 +41,7 @@ Price: free, no paid plan. Sign-in is required to use the app.
 ## Pages
 
 - [Home](https://resume.batturaj.in/): overview, how it works, reviews, FAQ
+- [Free resume check](https://resume.batturaj.in/check/): a score and the first fixes, no sign-in
 - [ATS resume checker](https://resume.batturaj.in/ats-resume-checker/): score a resume against a job description
 - [AI resume builder](https://resume.batturaj.in/ai-resume-builder/): build or import and edit a resume
 - [Resume optimizer](https://resume.batturaj.in/resume-optimizer/): review AI rewrites and export
@@ -46,6 +49,7 @@ Price: free, no paid plan. Sign-in is required to use the app.
 ## Common questions
 
 - Is it free? Yes. There is no paid plan.
+- Is a sign-in needed? Not for the free check. The editor, saved resumes and downloads need one.
 - Will the AI make things up? It is designed not to, and the user reviews every change. The user should still read the resume before sending it.
 - Does it work with scanned PDFs? Yes, through OCR.
 - Is a job description required? No. A self score and the on-device Live check work without one.

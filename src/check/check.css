@@ -1,0 +1,389 @@
+/* The instant check page. Shares buttons, header and tokens with the landing. */
+.ck {
+  max-width: 760px;
+  padding-block: 32px 64px;
+}
+.ck h1 {
+  font-size: clamp(30px, 5vw, 44px);
+}
+.ck h2 {
+  font-size: 22px;
+}
+.ck h4 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+.ck .lead {
+  margin-top: 14px;
+}
+
+/* No menu on this page, so the theme button goes to the far right. */
+.nav-in {
+  justify-content: space-between;
+}
+
+/* Steps */
+.ck-step {
+  min-width: 0;
+  margin: 32px 0 0;
+  padding: 0;
+  border: 0;
+}
+.ck-step legend {
+  padding: 0;
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+.ck-roles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
+.ck-role {
+  position: relative;
+  cursor: pointer;
+}
+.ck-role input,
+.ck-file input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.ck-role span {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1px solid var(--border-strong);
+  border-radius: 22px;
+  font-size: 15px;
+  font-weight: 600;
+}
+.ck-role:hover span {
+  background: var(--bg-hover);
+}
+.ck-role input:checked + span {
+  border-color: var(--accent-color);
+  background: var(--accent-color);
+  color: var(--accent-contrast);
+}
+.ck-role input:focus-visible + span,
+.ck-file:focus-within {
+  outline: 2px solid var(--accent-color);
+  outline-offset: 2px;
+}
+.ck-field {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+  margin-top: 14px;
+}
+.ck-field label {
+  font-weight: 600;
+}
+.ck-field textarea {
+  width: 100%;
+  padding: 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  background: var(--bg-primary);
+  color: inherit;
+  /* 16px stops iPhones zooming in when the box is tapped. */
+  font: inherit;
+  font-size: 16px;
+  resize: vertical;
+}
+
+/* Adding a resume */
+.ck-drop {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  margin-top: 14px;
+  padding: 28px 20px;
+  border: 2px dashed var(--border-strong);
+  border-radius: 16px;
+  background: var(--bg-secondary);
+  text-align: center;
+}
+.ck-drop {
+  scroll-margin-block: 80px 24px;
+}
+.ck-drop.is-over {
+  border-color: var(--accent-color);
+  background: var(--accent-light);
+}
+.ck-file {
+  position: relative;
+  overflow: hidden;
+}
+.ck-drop-hint,
+.ck-private {
+  font-size: 15px;
+  color: var(--text-secondary);
+}
+@media (hover: none) {
+  .ck-drop-hint {
+    display: none;
+  }
+}
+.ck-paste {
+  margin-top: 8px;
+}
+.ck-paste summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  color: var(--accent-color);
+  font-weight: 600;
+  cursor: pointer;
+  list-style: none;
+}
+.ck-paste summary::-webkit-details-marker {
+  display: none;
+}
+.ck-paste[open] summary svg {
+  transform: rotate(180deg);
+}
+.ck-status:empty {
+  display: none;
+}
+.ck-status {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--accent-light);
+}
+.ck-status[data-kind="error"] {
+  background: var(--error-bg);
+  color: var(--error-text);
+}
+
+/* Result */
+.ck-result {
+  margin-top: 40px;
+  padding-top: 32px;
+  border-top: 1px solid var(--border-color);
+  scroll-margin-top: 64px;
+}
+.ck-result h2:focus {
+  outline: none;
+}
+.ck-result h3 {
+  margin-top: 36px;
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+.ck-score {
+  --band: var(--error-text);
+  display: flex;
+  align-items: center;
+  gap: 20px;
+}
+.ck-score-middle {
+  --band: var(--warning-text);
+}
+.ck-score-high {
+  --band: var(--success-text);
+}
+.ck-ring {
+  position: relative;
+  flex: none;
+  width: 112px;
+  height: 112px;
+}
+.ck-ring svg {
+  width: 100%;
+  height: 100%;
+  transform: rotate(-90deg);
+}
+.ck-ring circle {
+  fill: none;
+  stroke: var(--border-color);
+  stroke-width: 10;
+}
+.ck-ring .ck-ring-value {
+  stroke: var(--band);
+}
+.ck-ring strong {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: 34px;
+  letter-spacing: -0.02em;
+}
+.ck-band {
+  color: var(--band);
+  font-weight: 600;
+}
+.ck-picker {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin-top: 8px;
+  font-size: 15px;
+  color: var(--text-secondary);
+}
+.ck-picker select {
+  max-width: 100%;
+  min-height: 44px;
+  padding: 0 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 16px;
+  font-weight: 600;
+}
+.ck-note {
+  margin-top: 16px;
+  font-size: 15px;
+  color: var(--text-secondary);
+}
+.ck-warn {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--warning-bg);
+}
+.ck-fixes {
+  display: grid;
+  gap: 12px;
+  margin-top: 14px;
+}
+.ck-fix {
+  padding: 16px;
+  border: 1px solid var(--border-color);
+  border-radius: 14px;
+  background: var(--bg-secondary);
+  overflow-wrap: anywhere;
+}
+.ck-fix-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.ck-fix p {
+  margin-top: 10px;
+  color: var(--text-secondary);
+}
+.ck-fix blockquote {
+  margin-top: 10px;
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: var(--bg-tertiary);
+}
+.ck-points {
+  flex: none;
+  padding: 3px 10px;
+  border-radius: 12px;
+  background: var(--success-bg);
+  color: var(--success-text);
+  font-size: 14px;
+  font-weight: 700;
+}
+.ck-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+.ck-chips li {
+  padding: 4px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 16px;
+  background: var(--bg-primary);
+  font-size: 15px;
+}
+.ck-chips small {
+  color: var(--text-muted);
+}
+.ck-next {
+  margin-top: 24px;
+}
+.ck-next p {
+  margin-top: 10px;
+  font-size: 15px;
+  color: var(--text-secondary);
+}
+.ck-group {
+  margin-top: 18px;
+}
+.ck-group > p {
+  font-size: 15px;
+  color: var(--text-secondary);
+}
+.ck-group-shown li {
+  border-color: var(--success-text);
+}
+.ck-group-missing li {
+  border-style: dashed;
+}
+.ck-parts {
+  display: grid;
+  gap: 16px;
+  margin-top: 14px;
+}
+.ck-part-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+.ck-part-head small {
+  color: var(--text-muted);
+}
+.ck-bar {
+  height: 8px;
+  margin-top: 6px;
+  border-radius: 4px;
+  background: var(--border-color);
+  overflow: hidden;
+}
+.ck-bar i {
+  display: block;
+  height: 100%;
+  background: var(--accent-color);
+}
+.ck-about {
+  margin-top: 56px;
+}
+.ck-about .faq {
+  margin-top: 8px;
+}
+@media (max-width: 479px) {
+  .ck-roles {
+    gap: 6px;
+  }
+  .ck-role span {
+    padding: 0 13px;
+    font-size: 14px;
+  }
+  .ck-score {
+    align-items: flex-start;
+    gap: 14px;
+  }
+  .ck-ring {
+    width: 88px;
+    height: 88px;
+  }
+  .ck-ring strong {
+    font-size: 27px;
+  }
+  .ck-next .btn {
+    width: 100%;
+  }
+}

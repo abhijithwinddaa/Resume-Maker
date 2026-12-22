@@ -87,7 +87,7 @@ function initClarity(): void {
   })(window, document, "clarity", CLARITY_PROJECT_ID);
 }
 
-function initPostHog(): void {
+function initPostHog(recordScreen: boolean): void {
   if (!POSTHOG_KEY || typeof window === "undefined") return;
 
   void loadScript(`${POSTHOG_HOST}/static/array.js`, "posthog-script")
@@ -96,6 +96,7 @@ function initPostHog(): void {
         api_host: POSTHOG_HOST,
         capture_pageview: false,
         capture_pageleave: true,
+        ...(recordScreen ? {} : { autocapture: false, disable_session_recording: true }),
       });
     })
     .catch((err) => {
@@ -103,12 +104,17 @@ function initPostHog(): void {
     });
 }
 
-export function initAnalytics(): void {
+interface AnalyticsOptions {
+  /** Off on pages that show someone's resume: only named events are sent. */
+  recordScreen?: boolean;
+}
+
+export function initAnalytics({ recordScreen = true }: AnalyticsOptions = {}): void {
   if (analyticsInitialized || !import.meta.env.PROD) return;
   analyticsInitialized = true;
   initGoogleAnalytics();
-  initClarity();
-  initPostHog();
+  if (recordScreen) initClarity();
+  initPostHog(recordScreen);
 }
 
 export function trackPageView(path: string, title?: string): void {

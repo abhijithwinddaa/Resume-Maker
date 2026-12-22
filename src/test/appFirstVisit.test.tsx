@@ -55,6 +55,8 @@ vi.mock("../utils/aiService", async (original) => ({
 }));
 
 import App from "../App";
+import { loadLatestResume } from "../services/resumeService";
+import { readCheckedResume, saveCheckedResume } from "../utils/checkedResume";
 
 const USER = {
   id: "user-1",
@@ -155,6 +157,65 @@ describe("choosing a tool before signing in", () => {
     render(<App />);
     await wait(50);
     expect(useAppStore.getState().step).toBe("landing");
+  });
+});
+
+describe("coming from the instant check", () => {
+  const checked = { text: "Asha Rao asha@example.com ".repeat(10), links: ["https://github.com/asha"], fileName: null };
+
+  it("opens the checked resume in the editor after Google sign-in", async () => {
+    saveCheckedResume(checked, Date.now());
+    visit("/app/?mode=edit&from=check");
+    const first = render(<App />);
+    expect(auth.openSignIn).toHaveBeenCalledTimes(1);
+    expect(parse).not.toHaveBeenCalled();
+    first.unmount();
+
+    visit("/app/"); // back from Google
+    auth.user = USER;
+    render(<App />);
+    await waitFor(() => expect(useAppStore.getState().step).toBe("editor"));
+    expect(parse).toHaveBeenCalledTimes(1);
+    expect(parse.mock.calls[0].slice(1)).toEqual([checked.text.trim(), checked.links]);
+    expect(readCheckedResume(Date.now())).toBeNull();
+  });
+
+  it("opens sign-in inside Instagram too, because another browser wouldn't have the resume", () => {
+    vi.spyOn(navigator, "userAgent", "get").mockReturnValue(INSTAGRAM);
+    saveCheckedResume(checked, Date.now());
+    visit("/app/?mode=edit&from=check");
+    render(<App />);
+    expect(auth.openSignIn).toHaveBeenCalledTimes(1);
+  });
+
+  it("uses the checked resume even when an older one is saved", async () => {
+    const withSummary = (summary: string) => ({ ...createEmptyResume(), summary });
+    vi.mocked(loadLatestResume).mockResolvedValueOnce({
+      id: "old",
+      user_id: USER.id,
+      name: "Old",
+      data: withSummary("Saved last month"),
+      updated_at: "2026-11-20T00:00:00Z",
+    });
+    parse.mockResolvedValue(withSummary("Just checked"));
+    saveCheckedResume(checked, Date.now());
+    auth.user = USER;
+    visit("/app/?mode=edit&from=check");
+    render(<App />);
+    await waitFor(() => expect(useAppStore.getState().resumeData?.summary).toBe("Just checked"));
+    // A new resume, so the saved one is never overwritten.
+    expect(useAppStore.getState().activeResumeId).toBeNull();
+  });
+
+  it("keeps the text ready to retry when reading it fails", async () => {
+    parse.mockRejectedValue(new Error("AI is busy"));
+    saveCheckedResume(checked, Date.now());
+    auth.user = USER;
+    visit("/app/?mode=edit&from=check");
+    render(<App />);
+    await waitFor(() => expect(useAppStore.getState().error).toBe("AI is busy"));
+    expect(useAppStore.getState().step).toBe("input");
+    expect(useAppStore.getState().resumeText).toBe(checked.text);
   });
 });
 

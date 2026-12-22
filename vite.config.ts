@@ -27,10 +27,13 @@ export default defineConfig(({ mode }) => {
         input: {
           main: resolve(__dirname, "index.html"),
           app: resolve(__dirname, "app/index.html"),
+          check: resolve(__dirname, "check/index.html"),
         },
         output: {
           manualChunks(id) {
             // Third-party vendor splits
+            // The instant check uses the build for older phones; the app does not.
+            if (id.includes("node_modules/pdfjs-dist/legacy")) return "vendor-pdf-legacy";
             if (id.includes("node_modules/pdfjs-dist")) return "vendor-pdf";
             if (id.includes("node_modules/tesseract.js")) return "vendor-ocr";
             if (id.includes("node_modules/lucide-react")) return "vendor-icons";

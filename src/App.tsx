@@ -39,6 +39,7 @@ import {
   stripModeParam,
 } from "./utils/appEntry";
 import { readPendingMode, savePendingMode } from "./utils/pendingMode";
+import { clearCheckedResume, readCheckedResume } from "./utils/checkedResume";
 import { detectTemplateStyle } from "./utils/templateDetector";
 import {
   extractTextAndLinks,
@@ -944,6 +945,21 @@ function App() {
     if (!user?.id) return;
     identifyAnalyticsUser(user.id, { signed_in: true });
     setIsDbLoading(true);
+    // Coming from the instant check: carry on with the resume they checked,
+    // not with one they saved earlier. It gets its own row when it's saved.
+    const checked = pendingMode === "edit" ? readCheckedResume(Date.now()) : null;
+    const importCheckedResume = (): boolean => {
+      if (!checked) return false;
+      clearCheckedResume();
+      setPendingMode(null);
+      modeSelectionInProgressRef.current = false;
+      setMode("edit");
+      setResumeText(checked.text);
+      setUploadedFileName(checked.fileName);
+      extractedLinksRef.current = checked.links;
+      void parseResumeText(checked.text, checked.links, "instant_check");
+      return true;
+    };
     loadLatestResume(user.id)
       .then((savedRow) => {
         if (pendingMode === "create") {
@@ -962,6 +978,7 @@ function App() {
           setActiveResumeId(savedRow.id);
           setActiveResumeName(savedRow.name || "Untitled Resume");
           loadResume(savedRow.data);
+          if (importCheckedResume()) return;
           // If user had a pending mode from landing page, honor it
           if (pendingMode) {
             setMode(pendingMode);
@@ -985,6 +1002,8 @@ function App() {
             setMode("edit");
             setStep("editor");
           }
+        } else if (importCheckedResume()) {
+          return;
         } else if (pendingMode) {
           // No saved resume, but user picked a mode
           setMode(pendingMode);
@@ -1006,6 +1025,7 @@ function App() {
           "Failed to load saved resume from database. Check console for details.",
         );
         // Still honor pending mode on error
+        if (importCheckedResume()) return;
         if (pendingMode) {
           setMode(pendingMode);
           setPendingMode(null);
@@ -1046,9 +1066,12 @@ function App() {
     if (!deepLinkMode) return;
     // Signed in: pendingMode (seeded at mount) is honored by the auto-load.
     // In-app browsers: only select the card, because the sign-in window would
-    // cover the "open in your browser" bar.
+    // cover the "open in your browser" bar. Not with a checked resume waiting:
+    // another browser wouldn't have it, and email sign-in works right here.
     if (!user) {
-      if (detectInAppBrowser(navigator.userAgent)) setPendingMode(deepLinkMode);
+      const shouldLeaveFirst =
+        detectInAppBrowser(navigator.userAgent) && !readCheckedResume(Date.now());
+      if (shouldLeaveFirst) setPendingMode(deepLinkMode);
       else handleSelectMode(deepLinkMode);
     }
     const search = stripModeParam(window.location.search);
@@ -1372,10 +1395,19 @@ function App() {
       return;
     }
 
+    recordAction("analyze");
+    await parseResumeText(resumeText, extractedLinksRef.current, "pasted_text");
+  };
+
+  /** Turns resume text into a new resume and opens it in the editor. */
+  const parseResumeText = async (
+    text: string,
+    links: string[],
+    source: "pasted_text" | "instant_check",
+  ) => {
     setStep("analyzing");
     setError(null);
     setLoadingMessage("Parsing your resume with AI...");
-    recordAction("analyze");
 
     const controller = getRequestController("parse-resume");
 
@@ -1383,13 +1415,11 @@ function App() {
       if (controller.signal.aborted) return;
       const parsed = await parseResumeFromText(
         aiSettings,
-        sanitizeText(resumeText),
-        extractedLinksRef.current.length > 0
-          ? extractedLinksRef.current
-          : undefined,
+        sanitizeText(text),
+        links.length > 0 ? links : undefined,
       );
       if (controller.signal.aborted) return;
-      trackEvent("resume_parsed", { source: "pasted_text" });
+      trackEvent("resume_parsed", { source });
       startNewResumeFrom(parsed);
       setStep("editor");
     } catch (err) {

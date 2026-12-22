@@ -6,6 +6,7 @@
     }
   ],
   "rewrites": [
+    { "source": "/check", "destination": "/check/index.html" },
     { "source": "/app", "destination": "/app/index.html" },
     { "source": "/app/:path*", "destination": "/app/index.html" }
   ],

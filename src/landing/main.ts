@@ -2,7 +2,7 @@ import { initAnalytics, trackEvent, trackPageView } from "../utils/analytics";
 import { recordCampaignAttribution } from "../utils/campaignAttribution";
 import { animateCount, initInteractions } from "./interactions";
 import { mountInAppBar } from "../inAppBrowser/bar";
-import { appUrl } from "./ctaLinks";
+import { appUrl, checkUrl } from "./ctaLinks";
 import { loadLandingData } from "./data";
 import type { LandingData, LandingReview } from "./types";
 
@@ -32,7 +32,10 @@ function setText(root: ParentNode, selector: string, text: string): void {
 export function rewriteCtaLinks(root: Document, search: string): void {
   for (const a of all(root, "a[data-cta]")) {
     const cta = a.dataset.cta || "";
-    a.setAttribute("href", appUrl(cta, a.dataset.mode, search));
+    a.setAttribute(
+      "href",
+      a.dataset.mode === "check" ? checkUrl(cta, search) : appUrl(cta, a.dataset.mode, search),
+    );
   }
 }
 
