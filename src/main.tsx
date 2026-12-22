@@ -33,8 +33,9 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
 // Register service worker for PWA/offline caching (production only)
 registerServiceWorker();
 
-// Initialize traffic and product analytics in production.
-initAnalytics();
+// Initialize traffic and product analytics in production. The app shows
+// people's resumes, so recordings must not contain any text.
+initAnalytics({ recording: "text-hidden" });
 trackPageView(window.location.pathname);
 
 // Error reports (no-op without VITE_SENTRY_DSN); the SDK itself loads when idle.

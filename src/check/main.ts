@@ -259,7 +259,7 @@ export function startCheck(root: Document): void {
 
 export function boot(): void {
   // No screen recording here: the page shows people's own resume lines.
-  initAnalytics({ recordScreen: false });
+  initAnalytics({ recording: "off" });
   trackPageView("/check/");
   recordCampaignAttribution("/check/");
   initInteractions(document);

@@ -1233,8 +1233,8 @@ function App() {
     const file = e.target.files?.[0];
     if (!file) return;
 
+    // No file names: they usually contain the person's name.
     trackEvent("pdf_upload_started", {
-      file_name: file.name,
       file_size_kb: Math.round(file.size / 1024),
     });
 
@@ -1283,7 +1283,7 @@ function App() {
 
       // OCR fallback for image-based PDFs (e.g., old exports without metadata)
       if (!text.trim()) {
-        trackEvent("pdf_ocr_started", { file_name: file.name });
+        trackEvent("pdf_ocr_started");
         setPdfLoadPercent(30);
         setLoadingMessage(
           "Image-based PDF detected — running OCR to extract text...",

@@ -232,6 +232,18 @@ describe("uploading a resume", () => {
     await waitFor(() => expect(useAppStore.getState().step).toBe("input"));
   };
 
+  it("keeps the file name, which often is the person's name, out of analytics", async () => {
+    const capture = vi.fn();
+    window.posthog = { capture };
+    try {
+      await upload();
+    } finally {
+      delete window.posthog;
+    }
+    expect(capture.mock.calls.map(([name]) => name)).toContain("pdf_upload_started");
+    expect(JSON.stringify(capture.mock.calls)).not.toContain("asha");
+  });
+
   it("doesn't start the waiting time for analysis", async () => {
     await upload();
     expect(getRateLimitRemaining("analyze")).toBe(0);

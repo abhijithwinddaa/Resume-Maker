@@ -55,10 +55,7 @@ const CoverLetterPanel: React.FC<CoverLetterPanelProps> = ({ onClose }) => {
 
     setIsGenerating(true);
     setError(null);
-    trackEvent("cover_letter_generation_started", {
-      company_name: companyName.trim(),
-      position: position.trim(),
-    });
+    trackEvent("cover_letter_generation_started");
 
     const controller = new AbortController();
     abortRef.current = controller;
@@ -83,10 +80,7 @@ const CoverLetterPanel: React.FC<CoverLetterPanelProps> = ({ onClose }) => {
         companyName: companyName.trim(),
         position: position.trim(),
       });
-      trackEvent("cover_letter_generated", {
-        company_name: companyName.trim(),
-        position: position.trim(),
-      });
+      trackEvent("cover_letter_generated");
     } catch (err) {
       if (err instanceof DOMException && err.name === "AbortError") return;
       trackEvent("cover_letter_generation_failed", {
