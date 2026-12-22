@@ -19,7 +19,7 @@ interface ErrorBoundaryState {
 }
 
 const DYNAMIC_IMPORT_ERROR_PATTERN =
-  /Failed to fetch dynamically imported module|Importing a module script failed|Loading chunk/i;
+  /Failed to fetch dynamically imported module|error loading dynamically imported module|Importing a module script failed|Unable to preload CSS|Loading chunk/i;
 const RETRY_RELOAD_KEY = "resume-maker-retry-reloaded";
 
 class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {

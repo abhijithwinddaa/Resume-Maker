@@ -8,6 +8,7 @@
  * No session replay and no performance tracing (keeps the free quota for errors).
  */
 import { scrubEvent } from "./errorScrub";
+import { importOptional } from "./preloadRecovery";
 
 type Capture = typeof import("@sentry/react").captureException;
 type Context = Record<string, string | number | boolean | undefined>;
@@ -51,7 +52,7 @@ export function initErrorMonitoring(): void {
 
   const load = () => {
     // Destructured so the bundler keeps only these exports (no replay/feedback/tracing).
-    import("@sentry/react")
+    importOptional(() => import("@sentry/react"))
       .then(({ init, captureException }) => {
         init({
           dsn: key,

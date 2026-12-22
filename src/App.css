@@ -3020,6 +3020,13 @@
   cursor: pointer;
 }
 
+/* Phones only: sits in the hero, with a thumb-sized area around the text. */
+.landing-guide-btn {
+  min-height: 44px;
+  padding: 0 16px;
+  font-size: 14px;
+}
+
 .improvement-share {
   display: inline-flex;
   align-items: center;

@@ -22,6 +22,8 @@ interface LandingScreenProps {
   startSignInFlow: (mode: AppMode) => void;
   /** Opens the share card; the link is quiet and always available. */
   onShare?: () => void;
+  /** Offered where the guide doesn't open by itself, until it has been seen. */
+  onShowGuide?: () => void;
 }
 
 const getModeTitle = (selectedMode: AppMode): string => {
@@ -44,6 +46,7 @@ export const LandingScreen: React.FC<LandingScreenProps> = ({
   handleSelectMode,
   startSignInFlow,
   onShare,
+  onShowGuide,
 }) => {
   const {
     hasBackup,
@@ -79,6 +82,11 @@ export const LandingScreen: React.FC<LandingScreenProps> = ({
         <FileText size={48} className="landing-hero-icon" />
         <h2>Welcome to Resume Maker</h2>
         <p>AI-powered resume building, editing, and ATS optimization</p>
+        {onShowGuide && (
+          <button type="button" className="landing-share-btn landing-guide-btn" onClick={onShowGuide}>
+            Show me around
+          </button>
+        )}
         {isAuthStarting && (
           <p
             className="landing-auth-pending"

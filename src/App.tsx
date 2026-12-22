@@ -38,6 +38,7 @@ import {
   parseModeParam,
   stripModeParam,
 } from "./utils/appEntry";
+import { readPendingMode, savePendingMode } from "./utils/pendingMode";
 import { detectTemplateStyle } from "./utils/templateDetector";
 import {
   extractTextAndLinks,
@@ -129,7 +130,12 @@ import {
   diffResumes,
   type ResumeChange,
 } from "./utils/resumeDiff";
-import { hasSeenTour, type TourId } from "./components/tour/tourSteps";
+import {
+  guideOpensByItself,
+  hasSeenTour,
+  markTourSeen,
+  type TourId,
+} from "./components/tour/tourSteps";
 import { ANALYZE_STAGES, getAnalyzeStage } from "./utils/analyzeStages";
 import "./App.css";
 
@@ -143,8 +149,6 @@ const ShareCard = lazy(() => import("./components/ShareCard"));
 
 const CLERK_SUPABASE_TEMPLATE =
   import.meta.env.VITE_CLERK_SUPABASE_TEMPLATE || "supabase";
-const IS_IN_APP_BROWSER =
-  typeof navigator !== "undefined" && detectInAppBrowser(navigator.userAgent) !== null;
 
 function clampPercent(value: number): number {
   return Math.max(0, Math.min(100, Math.round(value)));
@@ -220,6 +224,7 @@ function App() {
   const [showCoverLetter, setShowCoverLetter] = useState(false);
   const [showResumeManager, setShowResumeManager] = useState(false);
   const [activeTour, setActiveTour] = useState<TourId | null>(null);
+  const [isGuideBroken, setIsGuideBroken] = useState(false);
   const [shareCard, setShareCard] = useState<{
     placement: SharePlacement;
     improvement?: { from: number; to: number };
@@ -249,11 +254,15 @@ function App() {
   );
 
   // Deferred auth: track which mode was selected before sign-in
-  const [pendingMode, setPendingMode] = useState<AppMode>(() =>
+  const [pendingMode, setPendingModeState] = useState<AppMode>(() =>
     typeof window === "undefined"
       ? null
-      : parseModeParam(window.location.search),
+      : (parseModeParam(window.location.search) ?? readPendingMode(Date.now())),
   );
+  const setPendingMode = useCallback((selectedMode: AppMode) => {
+    setPendingModeState(selectedMode);
+    savePendingMode(selectedMode, Date.now());
+  }, []);
 
   // Visitors from the landing page choose a mode; direct visits resume work.
   const openedFromLandingRef = useRef(
@@ -707,7 +716,11 @@ function App() {
     if (!user?.id || step !== "score" || !atsResult) return;
     // A first-time user gets the score guide on this visit, not a request to
     // rate an app they haven't understood yet; the prompt waits for a later one.
-    if (!hasSeenTour("score")) return;
+    if (!hasSeenTour("score")) {
+      // Where the guide doesn't open by itself, this visit counts as the first.
+      if (!guideOpensByItself()) markTourSeen("score");
+      return;
+    }
 
     if (!canPromptForFeedback(Date.now())) return;
     recordFeedbackPrompt(Date.now());
@@ -879,7 +892,8 @@ function App() {
 
   /* ── First-run guide: one tour per screen ───────────── */
   const currentTourId: TourId | null =
-    step === "landing" || step === "input" || step === "editor" || step === "score"
+    !isGuideBroken &&
+    (step === "landing" || step === "input" || step === "editor" || step === "score")
       ? step
       : null;
   const isAnotherOverlayOpen =
@@ -896,12 +910,14 @@ function App() {
   }, [activeTour, currentTourId]);
 
   // Show each screen's guide once, after the screen settles, and never on top
-  // of a panel, a menu, or work in progress. Inside Instagram and similar apps
-  // it would cover the "open in your browser" bar, so it waits to be asked.
+  // of a panel, a menu, or work in progress. The landing guide explains how to
+  // choose a tool; once one is chosen it would only get in the way of sign-in.
+  const isToolAlreadyChosen = currentTourId === "landing" && pendingMode !== null;
   useEffect(() => {
     if (
-      IS_IN_APP_BROWSER ||
       !currentTourId ||
+      isToolAlreadyChosen ||
+      !guideOpensByItself() ||
       activeTour ||
       hasSeenTour(currentTourId) ||
       isAnotherOverlayOpen ||
@@ -920,6 +936,7 @@ function App() {
     isAuthStarting,
     isDbLoading,
     isOptimizing,
+    isToolAlreadyChosen,
   ]);
 
   /* ── Auto-load from Supabase when user signs in ──── */
@@ -1028,7 +1045,12 @@ function App() {
     const deepLinkMode = parseModeParam(window.location.search);
     if (!deepLinkMode) return;
     // Signed in: pendingMode (seeded at mount) is honored by the auto-load.
-    if (!user) handleSelectMode(deepLinkMode);
+    // In-app browsers: only select the card, because the sign-in window would
+    // cover the "open in your browser" bar.
+    if (!user) {
+      if (detectInAppBrowser(navigator.userAgent)) setPendingMode(deepLinkMode);
+      else handleSelectMode(deepLinkMode);
+    }
     const search = stripModeParam(window.location.search);
     window.history.replaceState(
       window.history.state,
@@ -1154,6 +1176,7 @@ function App() {
       isAuthStarting,
       clerk,
       openSignIn,
+      setPendingMode,
     ],
   );
 
@@ -1173,7 +1196,7 @@ function App() {
       }, 10000);
       openSignIn();
     },
-    [isAuthStarting, clerk, openSignIn],
+    [isAuthStarting, clerk, openSignIn, setPendingMode],
   );
 
   /* ── PDF Upload ──────────────────────────────────────── */
@@ -1293,7 +1316,6 @@ function App() {
         "Parsing your resume with AI (preserving all links)...",
       );
       setStep("analyzing");
-      recordAction("analyze");
 
       const parsed = await parseResumeFromText(aiSettings, sanitized, links);
       trackEvent("resume_parsed", {
@@ -1313,7 +1335,6 @@ function App() {
       trackEvent("pdf_upload_failed", {
         reason: err instanceof Error ? err.message : "unknown",
       });
-      resetCooldown("analyze");
       setUploadedFileName(null);
       setError(err instanceof Error ? err.message : "Failed to read PDF");
       setStep("input");
@@ -2359,6 +2380,11 @@ function App() {
             handleSelectMode={handleSelectMode}
             startSignInFlow={startSignInFlow}
             onShare={() => setShareCard({ placement: "landing" })}
+            onShowGuide={
+              isGuideBroken || guideOpensByItself() || hasSeenTour("landing")
+                ? undefined
+                : () => setActiveTour("landing")
+            }
           />
         )}
 
@@ -2554,14 +2580,17 @@ function App() {
         </Suspense>
       )}
 
-      {activeTour && (
-        <Suspense fallback={null}>
-          <GuidedTour
-            key={activeTour}
-            tourId={activeTour}
-            onClose={() => setActiveTour(null)}
-          />
-        </Suspense>
+      {/* It opens by itself, so if its file can't load, carry on without it. */}
+      {activeTour && !isGuideBroken && (
+        <ErrorBoundary fallback={<></>} onError={() => setIsGuideBroken(true)}>
+          <Suspense fallback={null}>
+            <GuidedTour
+              key={activeTour}
+              tourId={activeTour}
+              onClose={() => setActiveTour(null)}
+            />
+          </Suspense>
+        </ErrorBoundary>
       )}
 
       {/* Side panel: original PDF preview */}

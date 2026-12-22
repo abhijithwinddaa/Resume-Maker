@@ -7,6 +7,8 @@
  * skipped. A step without targets shows as a centered card.
  */
 
+import { detectInAppBrowser } from "../../inAppBrowser/detect";
+
 export type TourId = "landing" | "input" | "editor" | "score";
 
 export interface TourStep {
@@ -142,6 +144,21 @@ export const TOURS: Record<TourId, TourStep[]> = {
     },
   ],
 };
+
+/** Upright phones, and phones held sideways. */
+const PHONE_SCREEN = "(max-width: 640px), (pointer: coarse) and (max-height: 500px)";
+
+/**
+ * On a phone the guide covers most of the screen, and inside Instagram and
+ * similar apps it would cover the "open in your browser" bar. There it waits
+ * to be asked.
+ */
+export function guideOpensByItself(): boolean {
+  return (
+    detectInAppBrowser(navigator.userAgent) === null &&
+    !window.matchMedia(PHONE_SCREEN).matches
+  );
+}
 
 const SEEN_KEY = "resume-maker:tours-seen";
 
