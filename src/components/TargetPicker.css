@@ -1,0 +1,27 @@
+.target-picker {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.target-picker select {
+  max-width: 100%;
+  min-height: 36px;
+  padding: 0 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  font: 600 13px "Inter", sans-serif;
+}
+
+/* 16px stops iPhones zooming in on the list. */
+@media (max-width: 900px) {
+  .target-picker select {
+    min-height: 44px;
+    font-size: 16px;
+  }
+}

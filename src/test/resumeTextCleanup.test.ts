@@ -28,6 +28,16 @@ describe("resumeTextCleanup", () => {
     expect(cleaned).toContain("Socket.IO used for real-time events.");
   });
 
+  it.each([
+    ["Cleaned 8,000 rows and Rs 1,20,000 of bills", "Cleaned 8,000 rows and Rs 1,20,000 of bills"],
+    ["Ran the 10:30 batch,then a 2:1 split", "Ran the 10:30 batch, then a 2:1 split"],
+    ["CGPA:8.7, Python,3 projects", "CGPA: 8.7, Python, 3 projects"],
+    ["Built the site. In 2024 it had 300 users", "Built the site. In 2024 it had 300 users"],
+    ["github . com / asha", "github.com/asha"],
+  ])("keeps numbers and sentences whole: %s", (raw, clean) => {
+    expect(normalizeExtractedResumeText(raw)).toBe(clean);
+  });
+
   it("normalizes resume fields before export", () => {
     const resume = createEmptyResume();
     resume.summary =

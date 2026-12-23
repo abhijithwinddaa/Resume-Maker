@@ -1,8 +1,10 @@
+import { hardSkillsIn } from "../scoring/evidence.js";
 import type { Experience, Project, ResumeData } from "../types/resume.js";
 import { REDACTION_PLACEHOLDER } from "./aiRedaction.js";
 import {
   filterGroundedList,
   knownTerms,
+  knownTermsFromText,
   resumeContentText,
   ungroundedTerms,
 } from "./groundedTerms.js";
@@ -13,9 +15,10 @@ import {
  * Optimizer prompts ask for quantified impact and keyword coverage, and models
  * fill the gap with plausible numbers ("reduced costs by 20%", "6+ years") and
  * tools ("Jest", "Kubernetes") the candidate never claimed — exactly what fails
- * them in an interview. Any number or tech-like term in the rewrite must
- * already appear in the original resume; text that introduces a new one falls
- * back to the original wording.
+ * them in an interview. A line about one job or project may only use the
+ * numbers, tools and skills that same job or project already mentions: a skill
+ * that is only listed says nothing about where it was used. Text that adds
+ * anything else falls back to the original wording.
  */
 
 const NUMBER_PATTERN = /\d+(?:[.,]\d+)*/g;
@@ -27,17 +30,33 @@ export function numbersIn(text: string): string[] {
 interface Known {
   numbers: Set<string>;
   terms: Set<string>;
+  /** Skills by name. Catches the ones written like ordinary words: "pandas". */
+  skills: Set<string>;
   /** Job-description keywords the original resume never mentions. */
   missingPhrases: RegExp[];
 }
 
-/** True when `text` adds a number or a tool the original resume never had. */
+const inSentence = (text: string) => ({ kind: "other" as const, text });
+const inList = (text: string) => ({ kind: "skills" as const, text });
+
+/** What one job or project says about itself. */
+function knownFromEntry(content: string[], techStack: string, labels: string[], missingPhrases: RegExp[]): Known {
+  return {
+    numbers: new Set(numbersIn([...content, techStack].join("\n"))),
+    terms: knownTermsFromText([...content, techStack, ...labels]),
+    skills: hardSkillsIn([...[...content, ...labels].map(inSentence), inList(techStack)]),
+    missingPhrases,
+  };
+}
+
+/** True when `text` adds a number, a tool or a skill its source never had. */
 function isInvented(text: string, known: Known): boolean {
   // A scrub placeholder echoed back by the model must never reach the resume.
   if (REDACTION_PLACEHOLDER.test(text)) return true;
   if (numbersIn(text).some((n) => !known.numbers.has(n))) return true;
   if (known.missingPhrases.some((re) => re.test(text))) return true;
-  return ungroundedTerms(text, known.terms).length > 0;
+  if (ungroundedTerms(text, known.terms).length > 0) return true;
+  return [...hardSkillsIn([inSentence(text)])].some((skill) => !known.skills.has(skill));
 }
 
 const norm = (s: string | undefined) =>
@@ -176,18 +195,18 @@ function guardBullets(
   return out;
 }
 
-/** Achievements are kept as rewritten, minus any echoed scrub placeholder. */
+/** Each achievement is rewritten only from its own words, or left alone. */
 function guardAchievements(
   rewritten: ResumeData,
   original: ResumeData,
+  missingPhrases: RegExp[],
 ): ResumeData["achievements"] {
-  if (!rewritten.achievements) return original.achievements;
-  const originalTexts = (original.achievements || []).map((a) => a.text || "");
-  return rewritten.achievements.flatMap((a) => {
-    if (!REDACTION_PLACEHOLDER.test(a.text || "")) return [a];
-    const match = mostSimilar(a.text, originalTexts);
-    const orig = (original.achievements || []).find((o) => o.text === match);
-    return orig ? [orig] : [];
+  if (!original.achievements) return original.achievements;
+  const proposals = (rewritten.achievements || []).filter((a) => typeof a?.text === "string");
+  return original.achievements.map((orig) => {
+    const text = mostSimilar(orig.text || "", proposals.map((a) => a.text));
+    if (!text || isInvented(text, knownFromEntry([orig.text], "", [], missingPhrases))) return orig;
+    return { ...orig, text };
   });
 }
 
@@ -211,28 +230,41 @@ export function revertInventedMetrics(
   original: ResumeData,
   jobKeywords: string[] = [],
 ): ResumeData {
+  const missingPhrases = missingPhrasePatterns(jobKeywords, original);
+  // The summary and the skills list speak for the whole resume.
   const known: Known = {
     numbers: new Set(numbersIn(resumeContentText(original).join("\n"))),
     terms: knownTerms(original),
-    missingPhrases: missingPhrasePatterns(jobKeywords, original),
+    skills: hardSkillsIn([
+      ...resumeContentText(original).map(inSentence),
+      ...(original.skills || []).map((s) => inList(s.skills || "")),
+      ...(original.projects || []).map((p) => inList(p.techStack || "")),
+    ]),
+    missingPhrases,
   };
 
   const rewrittenExp = rewritten.experience || [];
   const originalExp = original.experience || [];
   const expMatch = matchEntries(rewrittenExp, originalExp, expKeys);
-  const experience = rewrittenExp.map((entry, i): Experience => {
+  const experience = rewrittenExp.flatMap((entry, i): Experience[] => {
     const orig = originalExp[expMatch[i]];
-    return {
-      ...entry,
-      ...(orig && {
+    if (!orig) return []; // a job the person never had
+    const bullets = orig.bullets || [];
+    return [
+      {
+        ...entry,
         id: orig.id ?? entry.id,
         role: orig.role,
         company: orig.company,
         dateRange: orig.dateRange,
         location: orig.location,
-      }),
-      bullets: guardBullets(entry.bullets || [], orig?.bullets || [], known),
-    };
+        bullets: guardBullets(
+          entry.bullets || [],
+          bullets,
+          knownFromEntry(bullets, "", [orig.role || "", orig.company || ""], missingPhrases),
+        ),
+      },
+    ];
   });
   originalExp.forEach((orig, j) => {
     if (!expMatch.includes(j)) experience.push(orig);
@@ -241,22 +273,22 @@ export function revertInventedMetrics(
   const rewrittenProj = rewritten.projects || [];
   const originalProj = original.projects || [];
   const projMatch = matchEntries(rewrittenProj, originalProj, projKeys);
-  const projects = rewrittenProj.map((entry, i): Project => {
+  const projects = rewrittenProj.flatMap((entry, i): Project[] => {
     const orig = originalProj[projMatch[i]];
-    return {
-      ...entry,
-      ...(orig && {
+    if (!orig) return []; // a project the person never had
+    const bullets = orig.bullets || [];
+    const inProject = knownFromEntry([orig.title || "", ...bullets], orig.techStack || "", [], missingPhrases);
+    return [
+      {
+        ...entry,
         id: orig.id ?? entry.id,
         title: orig.title,
         githubLink: orig.githubLink,
         liveLink: orig.liveLink,
-      }),
-      techStack:
-        filterGroundedList(entry.techStack || "", known.terms) ||
-        orig?.techStack ||
-        "",
-      bullets: guardBullets(entry.bullets || [], orig?.bullets || [], known),
-    };
+        techStack: filterGroundedList(entry.techStack || "", inProject.terms) || orig.techStack || "",
+        bullets: guardBullets(entry.bullets || [], bullets, inProject),
+      },
+    ];
   });
   originalProj.forEach((orig, j) => {
     if (!projMatch.includes(j)) projects.push(orig);
@@ -275,6 +307,6 @@ export function revertInventedMetrics(
     experience,
     projects,
     skills: skills.length ? skills : original.skills,
-    achievements: guardAchievements(rewritten, original),
+    achievements: guardAchievements(rewritten, original, missingPhrases),
   };
 }

@@ -2,8 +2,8 @@
  * Serves the Vercel Functions in `api/` from the Vite dev server, so
  * `npm run dev` runs the whole app — no `vercel dev` or Vercel login needed.
  *
- * Routing mirrors Vercel's filesystem convention: `/api/ats/analyze` loads
- * `api/ats/analyze.ts`. Handlers go through Vite's SSR loader, so edits to a
+ * Routing mirrors Vercel's filesystem convention: `/api/parse/resume` loads
+ * `api/parse/resume.ts`. Handlers go through Vite's SSR loader, so edits to a
  * handler or anything it imports apply on the next request without a restart.
  */
 import { existsSync, readdirSync } from "node:fs";

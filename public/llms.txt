@@ -11,8 +11,8 @@ Price: free, no paid plan. The check needs no sign-in. The editor and downloads 
 
 - Free check without signing in: pick a fresher job (Java, Python, web, data, testing, cloud, design and more) or paste a job post, add a PDF or text, and get a score out of 100 with up to three things to fix first. It runs inside the browser, uses no AI, and the resume is not uploaded.
 - Reads a resume from a PDF (scanned PDFs work through OCR) or pasted text and turns it into an editable form with a live preview.
-- Scores the resume against a pasted job description: a score out of 100 with matched and missing keywords. A self score works without a job description.
-- Live check: an on-device score that updates while typing and uses no AI.
+- Scores the resume in the editor for a picked role or a pasted job description: a score out of 100, what to fix first, and which skills are shown in the work, only listed, or missing. It follows the same rules as the free check and uses no AI.
+- Live check: the same score, updated on the device while typing.
 - Bullet coach: three on-device checks under every bullet (action verb, what and how, result).
 - AI Optimize: rewrites bullets to bring out keywords the resume already supports. Every change is shown as before and after with Keep or Discard. Nothing is applied until the user chooses.
 - Cover letter generation from the same resume and job description.
@@ -24,12 +24,12 @@ Price: free, no paid plan. The check needs no sign-in. The editor and downloads 
 - It does not invent content. Prompts forbid adding experience, skills or numbers the resume does not show, and a code check reverts any rewritten bullet that adds a metric the user did not have.
 - When a result number is unknown, the app inserts a blank and blocks download until the user fills in their own figure. Rough estimates are fine. Made-up numbers are not written by the AI.
 - Missing keywords are shown as "add only if you have really used this".
-- Phone, email and other contact details are removed before resume text is sent to AI providers.
+- Phone, email and links are removed before resume text is sent to AI providers for rewriting or a cover letter.
 
 ## Limits, stated plainly
 
 - The score is an estimate of how well a resume matches a job description. Employers use different systems, so it is guidance, not a guarantee of passing a screen or getting an interview.
-- The rest of the resume text (other than contact details) is processed by third-party AI services.
+- Importing a resume into the editor sends all of its text, including contact details, to a third-party AI service that sorts it into sections. The free check sends nothing.
 - Import is PDF or pasted text. Export is PDF or Word.
 
 ## Who it is for
@@ -52,4 +52,4 @@ Price: free, no paid plan. The check needs no sign-in. The editor and downloads 
 - Is a sign-in needed? Not for the free check. The editor, saved resumes and downloads need one.
 - Will the AI make things up? It is designed not to, and the user reviews every change. The user should still read the resume before sending it.
 - Does it work with scanned PDFs? Yes, through OCR.
-- Is a job description required? No. A self score and the on-device Live check work without one.
+- Is a job description required? No. A role can be picked instead.

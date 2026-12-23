@@ -3,11 +3,12 @@ import { initInteractions } from "../landing/interactions";
 import { checkResume } from "../scoring/instantCheck";
 import { MIN_READABLE_WORDS, readPlainResume, type PlainResume } from "../scoring/plainText";
 import { ROLES, findRole } from "../scoring/roles";
+import { bandOf } from "../scoring/wording";
 import { initAnalytics, trackEvent, trackPageView } from "../utils/analytics";
 import { recordCampaignAttribution } from "../utils/campaignAttribution";
 import { clearCheckedResume, saveCheckedResume, type CheckedResume } from "../utils/checkedResume";
 import { LIMITS } from "../utils/inputValidation";
-import { bandOf, renderResult } from "./view";
+import { renderResult } from "./view";
 
 /* The instant check. Everything happens in this browser: the resume is never
    sent anywhere, and analytics only learns the role and a rough score. */
@@ -15,7 +16,9 @@ import { bandOf, renderResult } from "./view";
 const JOB_POST = "job-post";
 const MIN_JOB_POST = 30;
 
-interface Loaded extends CheckedResume {
+type ResumeInput = Pick<CheckedResume, "text" | "links" | "fileName">;
+
+interface Loaded extends ResumeInput {
   resume: PlainResume;
   source: "pdf" | "text";
 }
@@ -61,6 +64,8 @@ export function startCheck(root: Document): void {
   const status = pick(root, "status");
   const result = pick(root, "result");
   const search = root.defaultView?.location.search ?? "";
+  // Cut where the app cuts it, or a very long post would score differently there.
+  const jobPost = () => job.value.trim().slice(0, LIMITS.MAX_JD_LENGTH);
 
   let loaded: Loaded | null = null;
   let choice = findRole(new URLSearchParams(search).get("role"))?.id ?? "";
@@ -106,7 +111,7 @@ export function startCheck(root: Document): void {
   function update(inPlace = false): void {
     if (!loaded) return;
     const role = findRole(choice);
-    const post = role?.post ?? (choice === JOB_POST ? job.value.trim() : "");
+    const post = role?.post ?? (choice === JOB_POST ? jobPost() : "");
     if (!role && post.length < MIN_JOB_POST) {
       result.hidden = true;
       say(choice === JOB_POST ? "Resume read. Now paste the job post above." : "Resume read. Now pick a job above.");
@@ -144,7 +149,7 @@ export function startCheck(root: Document): void {
     });
   }
 
-  function load(input: CheckedResume, source: Loaded["source"]): void {
+  function load(input: ResumeInput, source: Loaded["source"]): void {
     clearCheckedResume(); // an earlier one must not turn up in the editor
     const resume = readPlainResume(input.text, input.links);
     if (resume.words < MIN_READABLE_WORDS) {
@@ -243,7 +248,17 @@ export function startCheck(root: Document): void {
   result.addEventListener("click", (event) => {
     if (!(event.target as Element).closest("[data-continue]") || !loaded) return;
     const { text, links, fileName } = loaded;
-    saveCheckedResume({ text: text.slice(0, LIMITS.MAX_RESUME_TEXT_LENGTH), links, fileName }, Date.now());
+    const role = findRole(choice)?.id ?? null;
+    saveCheckedResume(
+      {
+        text: text.slice(0, LIMITS.MAX_RESUME_TEXT_LENGTH),
+        links,
+        fileName,
+        role,
+        jobPost: role ? "" : jobPost(),
+      },
+      Date.now(),
+    );
     trackEvent("instant_check_continue_clicked", { role: choice });
   });
 

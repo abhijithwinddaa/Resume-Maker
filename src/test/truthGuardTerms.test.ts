@@ -1,12 +1,11 @@
 import { describe, expect, it } from "vitest";
+import { AVERAGE_IN_EDITOR } from "../scoring/fixtures/editorResumes";
 import { createEmptyResume, type ResumeData } from "../types/resume";
 import { termsIn } from "../server/groundedTerms";
 import { revertInventedMetrics } from "../server/truthGuard";
 import {
-  filterInventedSuggestions,
   finalizeOptimizedResume,
   parseOptimizedResumeResponse,
-  parseATSResultResponse,
 } from "../server/aiParsing";
 import { redactContactForAI, scrubContactText } from "../server/aiRedaction";
 import { finalizeBullet, buildBulletMessages } from "../server/bulletRewrite";
@@ -169,6 +168,61 @@ describe("grounded-terms guard", () => {
   });
 });
 
+describe("one project can't borrow from another", () => {
+  // The rewrites a free model really sent back for this resume.
+  const original = AVERAGE_IN_EDITOR;
+  const [dashboard, attendance] = original.projects;
+  const guard = (changes: Partial<ResumeData>) => revertInventedMetrics({ ...clone(original), ...changes }, original);
+  const attendanceWith = (changes: Partial<typeof attendance>) =>
+    guard({ projects: [dashboard, { ...attendance, ...changes }] }).projects[1];
+
+  it("doesn't say where a listed skill was used", () => {
+    const { bullets, techStack } = attendanceWith({
+      bullets: [
+        "Analyzed class attendance records using Python and pandas to uncover trends",
+        "Made charts of class attendance with pandas",
+      ],
+      techStack: "Python, pandas, Matplotlib",
+    });
+    expect(bullets).toEqual(attendance.bullets);
+    expect(techStack).toBe("");
+  });
+
+  it("doesn't move a number to another project", () => {
+    const { bullets } = attendanceWith({ bullets: ["Analysed class attendance over 12 months", "Responsible for charts"] });
+    expect(bullets).toEqual(attendance.bullets);
+  });
+
+  it("keeps a better line that uses only what the project says", () => {
+    const line = "Built a Power BI sales dashboard from 12 months of store data, showing the owner the best sellers in each city";
+    const { projects } = guard({ projects: [{ ...dashboard, bullets: [line, dashboard.bullets[1]] }, attendance] });
+    expect(projects[0].bullets[0]).toBe(line);
+  });
+
+  it("drops a project the person never had", () => {
+    const made = { ...dashboard, title: "Stock Predictor", bullets: ["Built a stock predictor in Python"] };
+    expect(guard({ projects: [dashboard, attendance, made] }).projects.map((p) => p.title)).toEqual([
+      dashboard.title,
+      attendance.title,
+    ]);
+  });
+
+  it("lets the summary name listed skills, but no new ones", () => {
+    expect(guard({ summary: "IT graduate who works with Python and pandas." }).summary).toContain("pandas");
+    expect(guard({ summary: "IT graduate skilled in data-cleaning." }).summary).toBe(original.summary);
+  });
+
+  it("checks achievements too", () => {
+    const withWin = { ...original, achievements: [{ text: "Won the college hackathon", githubLink: "https://github.com/x" }] };
+    const guardWin = (text: string) =>
+      revertInventedMetrics({ ...clone(withWin), achievements: [{ text, githubLink: "" }] }, withWin).achievements;
+    expect(guardWin("Won the college hackathon among 40 teams")).toEqual(withWin.achievements);
+    expect(guardWin("Winner of the college hackathon")).toEqual([
+      { text: "Winner of the college hackathon", githubLink: "https://github.com/x" },
+    ]);
+  });
+});
+
 describe("redaction", () => {
   it("blanks project, certificate and achievement links", () => {
     const r = resume();
@@ -189,39 +243,6 @@ describe("redaction", () => {
     expect(text).not.toMatch(/a@b\.com|98765|x\.dev/);
     expect(text).toContain("2018-2021");
     expect(text).toContain("2M rows");
-  });
-});
-
-describe("ATS suggestions backstop", () => {
-  it("drops invented-example suggestions and keeps good ones", () => {
-    const bad = [
-      "Add metrics, e.g. 'reduced load time by 40%'",
-      "Mention 50+ unit tests you wrote",
-      "List Kubernetes even if you only touched it",
-      "Add keywords to pass ATS filters",
-      "You likely know Docker, so add it",
-    ];
-    const good = ["Add the outcome of your cart testing work", "Move Skills above Projects"];
-    expect(filterInventedSuggestions([...bad, ...good])).toEqual(good);
-  });
-
-  it("applies the filter when parsing a score response", () => {
-    const item = { score: 50, weight: 20, feedback: "ok" };
-    const raw = JSON.stringify({
-      overallScore: 50,
-      summaryVerdict: "",
-      topSuggestions: ['Add a result, e.g. "cut costs 30%"', "Describe what the cart tests covered"],
-      breakdown: {
-        keywordMatch: item,
-        skillsAlignment: item,
-        experienceRelevance: item,
-        formatting: item,
-        impact: item,
-      },
-    });
-    const parsed = parseATSResultResponse(raw, resume(), "test");
-    expect(parsed.topSuggestions.join("|")).not.toMatch(/30%/);
-    expect(parsed.topSuggestions).toContain("Describe what the cart tests covered");
   });
 });
 

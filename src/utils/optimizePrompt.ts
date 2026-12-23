@@ -1,8 +1,8 @@
 import type { ResumeData } from "../types/resume.js";
-import type { ATSResult } from "../server/aiParsing.js";
+import type { InstantCheck } from "../scoring/instantCheck.js";
 import {
+  buildMatchReport,
   buildOptimizationWritingContract,
-  buildQualitySignalsBlock,
   OPTIMIZE_PROMPT_VERSION,
   buildUntrustedNote,
   wrapUntrusted,
@@ -11,63 +11,37 @@ import {
 export function buildOptimizePrompt(
   resumeData: ResumeData,
   jobDescription: string,
-  atsReport: ATSResult,
+  check: InstantCheck,
   iteration: number,
 ): string {
-  const missingKeywords =
-    atsReport.breakdown.keywordMatch.missingKeywords?.join(", ") || "none";
-  const missingSkills =
-    atsReport.breakdown.skillsAlignment.missingSkills?.join(", ") || "none";
-  const suggestions = atsReport.topSuggestions
-    .map((s, i) => `${i + 1}. ${s}`)
-    .join("\n");
-  const qualitySignals = buildQualitySignalsBlock(atsReport);
   const writingContract = buildOptimizationWritingContract();
 
   return `You are an expert ATS resume optimizer. This is optimization iteration #${iteration}.
 Prompt version: ${OPTIMIZE_PROMPT_VERSION}.
 
 ## CONTEXT
-The resume was scanned against an ATS system and scored **${atsReport.overallScore}/100**.
+The resume was compared with the job description and scored **${check.total}/100**.
 Improve it only through truthful edits. A lower score on an honest resume beats a
 higher score on one the candidate cannot defend in an interview.
 ${buildUntrustedNote()}
 
-## ATS SCAN REPORT
-- **Overall Score**: ${atsReport.overallScore}/100
-- **Keyword Match**: ${atsReport.breakdown.keywordMatch.score}/100 — ${atsReport.breakdown.keywordMatch.feedback}
-- **Skills Alignment**: ${atsReport.breakdown.skillsAlignment.score}/100 — ${atsReport.breakdown.skillsAlignment.feedback}
-- **Experience Relevance**: ${atsReport.breakdown.experienceRelevance.score}/100 — ${atsReport.breakdown.experienceRelevance.feedback}
-- **Formatting**: ${atsReport.breakdown.formatting.score}/100 — ${atsReport.breakdown.formatting.feedback}
-- **Impact & Metrics**: ${atsReport.breakdown.impact.score}/100 — ${atsReport.breakdown.impact.feedback}
-
-## MISSING KEYWORDS (ADD ONLY WITH EVIDENCE)
-${missingKeywords}
-
-## MISSING SKILLS (ADD ONLY WITH EVIDENCE)
-${missingSkills}
-
-## SUGGESTIONS TO IMPLEMENT
-${suggestions}
-
-## LOCAL QUALITY SIGNALS (DETERMINISTIC CHECKS)
-${qualitySignals}
+${buildMatchReport(resumeData, check)}
 
 ## WRITING CONTRACT
 ${writingContract}
 
 ## CRITICAL INSTRUCTIONS
-1. **Missing keywords: use one only where the existing resume already shows evidence for it** — the same tool under another name ("GitHub Actions" → "CI/CD"), a direct synonym, or work that plainly is that thing ("led a 3-person team" → "mentoring"). Surface it in the bullet that holds the evidence.
-2. **No evidence? Leave it out** — out of bullets, summary AND skills. Never add a tool, platform, or skill the resume gives no sign the candidate has used. The ATS report already shows the candidate those gaps.
-3. **Implement the suggestions** — when they can be done truthfully.
+1. **Bring out what is already there** — name the tools, skills and results an entry already mentions, clearly and early in its bullets.
+2. **Never add a tool, platform or skill** the same entry doesn't mention — not in bullets, not in its tech stack. Never add one to the summary or skills that the resume doesn't mention at all. Any line that does is thrown away.
+3. **Improve the writing** as the report asks — when it can be done truthfully.
 4. **Use accurate action verbs** — Built, Designed, Implemented, Optimized, Deployed, Reduced, Automated, etc. Use Led, Architected, Scaled or Owned only when the original supports that level; keep "helped"/"contributed" roles as such.
 5. **Never introduce a number** — reuse the metrics, counts, and years already in the resume. Do not estimate, round up, or add new percentages, user counts, or years of experience.
-6. **Summary** — Front-load the summary with JD-relevant terms the candidate genuinely has.
+6. **Summary** — Two short sentences built only from what the resume says. Describe the candidate by their degree or a role they have held, never by a job title they haven't had. Name skills as skills; don't say what they were used for unless an entry says so. Put what matters for this job first.
 7. **Keep it truthful** — Rephrase and enhance, but don't fabricate experience the candidate doesn't have.
 8. **Education & Contact** — Keep as-is. NEVER remove or change any URLs/links.
 9. **The resume MUST fit on a single page** — Be concise. Each bullet point should be 1-2 lines max.
 10. **Truthfulness outranks keyword coverage** — when the two conflict, keep the resume honest.
-11. **Experience section** — If present, optimize bullets to include JD keywords using the writing contract rather than keyword stuffing.
+11. **Experience section** — If present, put what matters most for this job first in each bullet, using the writing contract.
 12. **sectionOrder** — Keep the same section order.
 13. **PRESERVE ALL LINKS** — Keep ALL githubLink, liveLink, linkedin, github, portfolio, and certificate link values EXACTLY as they are. Never empty or modify URLs.
 14. **Output ONLY valid JSON** — No markdown, no code fences, no explanation.

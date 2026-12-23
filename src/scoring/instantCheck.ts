@@ -9,12 +9,13 @@ import {
 } from "./score.js";
 
 /**
- * The check people can run without signing in: a score and the few fixes that
- * would move it most. Everything is computed on the device. The points on a
- * fix are measured by scoring the resume again as if it were done.
+ * The score, and the few fixes that would move it most. The free check and the
+ * editor both use it, so a resume gets one number everywhere. Computed in
+ * code, on the device. The points on a fix are measured by scoring the resume
+ * again as if it were done.
  */
 
-export type FixKind = "contact" | "missing" | "typo" | "listed" | "line" | "no-work" | "basics";
+export type FixKind = "contact" | "heading" | "missing" | "typo" | "listed" | "line" | "no-work" | "basics";
 
 export interface Fix {
   kind: FixKind;
@@ -33,7 +34,7 @@ export interface InstantCheck extends MatchScore {
   skills: Record<"shown" | "listed" | "misspelled" | "missing", RequirementResult[]>;
 }
 
-const MAX_FIXES = 3;
+export const MAX_FIXES = 3;
 const MAX_NAMED = 3;
 /** What a clear rewrite scores out of 3: action and scope, result in words. */
 const REWRITTEN_LINE = 2.5;
@@ -42,16 +43,19 @@ const WEAK_LINE = 2;
 const isShown = (r: RequirementResult) =>
   r.status === "matched" && (r.where === "bullet" || r.where === "project");
 
-function joinNames(names: string[], last = "and"): string {
+export function joinNames(names: string[], last = "and"): string {
   if (names.length < 2) return names.join("");
   return `${names.slice(0, -1).join(", ")} ${last} ${names[names.length - 1]}`;
 }
 
+/** Each skill that would do, when the post accepts any one of several. */
+export const optionsOf = (r: RequirementResult) => r.name.split(" or ");
+
 /** "MySQL, PostgreSQL or Oracle Database". */
-export const optionList = (r: RequirementResult) => joinNames(r.name.split(" or "), "or");
+export const optionList = (r: RequirementResult) => joinNames(optionsOf(r), "or");
 
 /** What the resume calls it: "Tableau" when the post says "Power BI or Tableau". */
-const nameOf = (r: RequirementResult) => r.via ?? r.name;
+export const nameOf = (r: RequirementResult) => r.via ?? r.name;
 
 /** A recruiter who can't reach you is the first problem, whatever it scores.
     A misspelled skill comes next: it takes one minute and looks careless. */
@@ -219,3 +223,7 @@ export function checkResume(resume: PlainResume, jobPost: string): InstantCheck 
     skills: { shown, listed, misspelled, missing },
   };
 }
+
+/** Every skill the job asks for that the resume doesn't show, one name each. */
+export const missingTerms = (check: InstantCheck): string[] =>
+  check.requirements.filter((r) => r.status === "missing").flatMap(optionsOf);

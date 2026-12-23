@@ -12,8 +12,11 @@ function cleanInlineText(value: string): string {
   text = text.replace(/\s+([,.;!?%])/g, "$1");
   text = text.replace(/\s+([)\]}])/g, "$1");
   text = text.replace(/([([{])\s+/g, "$1");
-  text = text.replace(/\s*:\s*(?!\/\/)/g, ": ");
-  text = text.replace(/,\s*/g, ", ");
+  // Digits on both sides are one number or time: 8,000 or 10:30.
+  text = text.replace(/\s*:(?!\d)\s*(?!\/\/)/g, ": ");
+  text = text.replace(/([^\d\s])\s*:(?=\d)/g, "$1: ");
+  text = text.replace(/,(?!\d)\s*/g, ", ");
+  text = text.replace(/([^\d\s])\s*,(?=\d)/g, "$1, ");
   text = text.replace(/;\s*/g, "; ");
 
   // Restore missing sentence spacing introduced by extractor artifacts.
@@ -23,7 +26,7 @@ function cleanInlineText(value: string): string {
   text = text.replace(/\b([A-Za-z]+)\s*\.\s*(js|ts|jsx|tsx)\b/gi, "$1.$2");
   text = text.replace(/\bSocket\s*\.\s*IO\b/gi, "Socket.IO");
   text = text.replace(
-    /\b([a-z0-9-]+)\s*\.\s*(com|in|io|dev|org|net|ai|co)\b/gi,
+    /\b([A-Za-z0-9-]+)\s*\.\s*(com|in|io|dev|org|net|ai|co)\b/g,
     "$1.$2",
   );
   text = text.replace(/([A-Za-z0-9])\s*\/\s*([A-Za-z0-9])/g, "$1/$2");

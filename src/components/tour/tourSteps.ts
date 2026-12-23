@@ -102,7 +102,7 @@ export const TOURS: Record<TourId, TourStep[]> = {
       id: "score",
       targets: ["self-score"],
       title: "Check your score",
-      body: "Get an ATS score and improvement tips, even without a job description.",
+      body: "See your score out of 100 and what to fix first, for any role or job posting.",
     },
     {
       id: "saved",
@@ -122,13 +122,13 @@ export const TOURS: Record<TourId, TourStep[]> = {
       id: "meter",
       targets: ["score-meter"],
       title: "Your ATS score",
-      body: "How well your resume matches, out of 100. The breakdown shows where points were lost.",
+      body: "How well your resume fits the job, out of 100. Pick another job here and the score changes with it.",
     },
     {
       id: "keywords",
       targets: ["missing-keywords"],
       title: "What's missing",
-      body: "Keywords from the job your resume doesn't mention yet. Only add the ones you've genuinely worked with.",
+      body: "Skills from the job your resume doesn't mention yet. Only add the ones you've genuinely worked with.",
     },
     {
       id: "optimize",

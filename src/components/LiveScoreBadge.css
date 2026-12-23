@@ -133,6 +133,10 @@
   color: var(--text-primary);
 }
 
+.live-score-popover .target-picker {
+  margin-top: 10px;
+}
+
 .live-score-explain {
   margin: 8px 0 10px;
   color: var(--text-secondary);
@@ -158,6 +162,19 @@
   line-height: 1.4;
 }
 
+.live-score-issues q {
+  display: block;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.live-score-points {
+  margin-left: 6px;
+  color: var(--success-text);
+  font-size: 12px;
+  font-weight: 700;
+}
+
 .live-score-allgood {
   margin: 0 0 12px;
   color: var(--success-text);
@@ -179,11 +196,6 @@
 
 .live-score-full:hover {
   background: var(--accent-hover);
-}
-
-.live-score-full:disabled {
-  opacity: 0.55;
-  cursor: not-allowed;
 }
 
 /* The action bar scrolls sideways on narrow screens and would clip an

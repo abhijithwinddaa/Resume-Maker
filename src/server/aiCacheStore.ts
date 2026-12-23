@@ -1,6 +1,5 @@
 import { createHash } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
-import type { ATSResult } from "./aiParsing.js";
 import type { ResumeData } from "../types/resume.js";
 
 const CACHE_TTL_MS = 60 * 60 * 1000;
@@ -59,35 +58,19 @@ function buildJobHash(jobDescription?: string): string {
   return hashString(jobDescription?.trim() || "");
 }
 
-export function buildAnalyzeCacheKey(
-  mode: "jd" | "self",
-  resumeData: ResumeData,
-  jobDescription?: string,
-): string {
-  return [
-    "analyze",
-    "v2",
-    mode,
-    buildPayloadHash(resumeData),
-    buildJobHash(jobDescription),
-  ].join(":");
-}
-
 export function buildRewriteCacheKey(
   mode: "jd" | "self",
   resumeData: ResumeData,
   jobDescription: string | undefined,
-  atsResult: ATSResult,
   iteration: number,
   promptVersion: string,
 ): string {
   return [
     "rewrite",
-    "v1",
+    "v2",
     mode,
     buildPayloadHash(resumeData),
     buildJobHash(jobDescription),
-    buildPayloadHash(atsResult),
     String(iteration),
     promptVersion,
   ].join(":");

@@ -13,8 +13,11 @@ import {
   checkAIRateLimit,
   rateLimitedResponse,
 } from "../../src/server/rateLimit.js";
+import { filterGroundedList, knownTermsFromText } from "../../src/server/groundedTerms.js";
+import { readPlainResume } from "../../src/scoring/plainText.js";
 import {
   DEFAULT_SECTION_ORDER,
+  type Project,
   type ResumeData,
 } from "../../src/types/resume.js";
 import {
@@ -105,7 +108,21 @@ function hasResumeContent(resumeData: ResumeData): boolean {
   );
 }
 
-export function normalizeParsedResume(resumeData: ResumeData): ResumeData {
+/**
+ * The AI tends to copy the whole skills list into every project, which claims
+ * work the person never described. A tech stack may only name what the resume
+ * says somewhere outside its skills list.
+ */
+function withoutCopiedSkills(projects: Project[], resumeText: string): Project[] {
+  const { sections } = readPlainResume(resumeText).evidence;
+  const said = knownTermsFromText(sections.filter((s) => s.kind !== "skills").map((s) => s.original));
+  return projects.map((project) => ({
+    ...project,
+    techStack: filterGroundedList(String(project.techStack || ""), said),
+  }));
+}
+
+export function normalizeParsedResume(resumeData: ResumeData, resumeText?: string): ResumeData {
   const contact = resumeData.contact || {
     name: "",
     phone: "",
@@ -132,6 +149,8 @@ export function normalizeParsedResume(resumeData: ResumeData): ResumeData {
   if (!Array.isArray(resumeData.achievements)) resumeData.achievements = [];
   if (!Array.isArray(resumeData.certificates)) resumeData.certificates = [];
 
+  if (resumeText) resumeData.projects = withoutCopiedSkills(resumeData.projects, resumeText);
+
   if (typeof resumeData.summary !== "string") resumeData.summary = "";
   if (typeof resumeData.showExperience !== "boolean") {
     resumeData.showExperience = resumeData.experience.length > 0;
@@ -145,6 +164,10 @@ export function normalizeParsedResume(resumeData: ResumeData): ResumeData {
     resumeData.sectionOrder.length === 0
   ) {
     resumeData.sectionOrder = [...DEFAULT_SECTION_ORDER];
+  }
+  if (!resumeData.summary?.trim()) {
+    // Nothing to keep in place, and a summary added later belongs at the top.
+    resumeData.sectionOrder = ["summary", ...resumeData.sectionOrder.filter((key) => key !== "summary")];
   }
 
   if (!hasResumeContent(resumeData)) {
@@ -203,7 +226,7 @@ async function handleRequestUnsafe(request: Request): Promise<Response> {
         if (cacheAllowed) {
           const cached = await readServerCache<ResumeData>(cacheKey);
           if (cached) {
-            return normalizeParsedResume(cached);
+            return normalizeParsedResume(cached, resumeText);
           }
         }
 
@@ -227,6 +250,7 @@ async function handleRequestUnsafe(request: Request): Promise<Response> {
 
         const parsed = normalizeParsedResume(
           JSON.parse(extractJSON(rawResponse)) as ResumeData,
+          resumeText,
         );
 
         if (cacheAllowed) {

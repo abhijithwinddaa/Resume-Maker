@@ -16,13 +16,13 @@ vi.mock("../../src/server/requestUtils.js", () => ({
   isRequestTooLarge: tooLargeMock,
 }));
 
-import analyze from "../../api/ats/analyze";
 import rewrite from "../../api/optimize/rewrite";
 import bullet from "../../api/optimize/bullet";
 import keywordPlacement from "../../api/optimize/keyword-placement";
 import parseResume from "../../api/parse/resume";
 import detectTemplate from "../../api/detect/template";
 import coverLetter from "../../api/generate/cover-letter";
+import { scoreResume } from "../scoring/scoreResume";
 import { INVENTED_NUMBER_ERROR } from "../server/bulletRewrite";
 import { createEmptyResume } from "../types/resume";
 
@@ -41,20 +41,6 @@ const resume = {
     portfolio: "",
   },
   summary: "Developer.",
-};
-
-const item = { score: 50, feedback: "ok", missingKeywords: [], missingSkills: [] };
-const atsResult = {
-  overallScore: 60,
-  breakdown: {
-    keywordMatch: item,
-    skillsAlignment: item,
-    experienceRelevance: item,
-    formatting: item,
-    impact: item,
-  },
-  topSuggestions: ["a"],
-  summaryVerdict: "ok",
 };
 
 const longText = "x".repeat(100) + " resume text ".repeat(20);
@@ -86,20 +72,11 @@ interface Route {
 
 const routes: Route[] = [
   {
-    name: "analyze",
-    url: "ats/analyze",
-    handler: analyze,
-    valid: { resumeData: resume, mode: "jd", jobDescription: "Build things." },
-    stringField: "jobDescription",
-    jdField: "jobDescription",
-  },
-  {
     name: "rewrite",
     url: "optimize/rewrite",
     handler: rewrite,
     valid: {
       resumeData: resume,
-      atsResult,
       mode: "jd",
       iteration: 1,
       jobDescription: "Build things.",
@@ -245,7 +222,7 @@ describe.each(routes)("$name route validation", (route) => {
 });
 
 describe("resume-shaped routes", () => {
-  it.each(["analyze", "rewrite", "keyword-placement"])(
+  it.each(["rewrite", "keyword-placement"])(
     "%s rejects malformed resumeData with 400",
     async (name) => {
       const route = routes.find((r) => r.name === name)!;
@@ -260,35 +237,44 @@ describe("resume-shaped routes", () => {
     },
   );
 
-  it("analyze self mode with an empty resumeData object is a 400, not a crash", async () => {
-    const r = await call(analyze, req("ats/analyze", { mode: "self", resumeData: {} }));
-    expect(r.status).toBe(400);
-  });
-
-  it("analyze tolerates a resume missing optional arrays", async () => {
+  it("rewrite tolerates a resume missing optional arrays", async () => {
     callServerAIMock.mockResolvedValue("not json");
     const r = await call(
-      analyze,
-      req("ats/analyze", {
-        mode: "self",
-        resumeData: { contact: { name: "A" } },
-      }),
+      rewrite,
+      req("optimize/rewrite", { mode: "self", iteration: 1, resumeData: { contact: { name: "A" } } }),
     );
     // Reaches the AI (and fails on its output) instead of crashing validation.
     expect(callServerAIMock).toHaveBeenCalled();
     expect(r.status).toBe(500);
   });
 
-  it("rewrite rejects a malformed atsResult", async () => {
-    const r = await call(
-      rewrite,
-      req("optimize/rewrite", { ...routes[1].valid, atsResult: { x: 1 } }),
-    );
-    expect(r.status).toBe(400);
+  it("rewrite asks once more when the AI's answer can't be read", async () => {
+    const body = { mode: "self", iteration: 1, resumeData: { ...resume, projects: [], skills: [] } };
+    callServerAIMock.mockResolvedValueOnce('{"summary": "cut off').mockResolvedValueOnce(JSON.stringify(body.resumeData));
+    expect((await call(rewrite, req("optimize/rewrite", body))).status).toBe(200);
+    expect(callServerAIMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("rewrite works out the score itself, whatever score an old open tab sends", async () => {
+    const resumeData = { ...resume, skills: [{ label: "", skills: "Python" }] };
+    const jobDescription = "Must have: Python, Redis.";
+    callServerAIMock.mockResolvedValue(JSON.stringify(resumeData));
+    const prompts: string[] = [];
+    for (const extra of [{}, { atsResult: { overallScore: 97 } }, { atsResult: "junk" }]) {
+      const r = await call(
+        rewrite,
+        req("optimize/rewrite", { mode: "jd", iteration: 1, resumeData, jobDescription, ...extra }),
+      );
+      expect(r.status).toBe(200);
+      prompts.push(callServerAIMock.mock.lastCall![0][1].content);
+    }
+    expect(prompts[0]).toContain(`scored **${scoreResume(resumeData, jobDescription).total}/100**`);
+    expect(prompts[0]).toMatch(/NOT IN THE RESUME \([^)]+\)\nRedis\n/);
+    expect(new Set(prompts).size).toBe(1);
   });
 
   it("keyword-placement rejects bad missingKeywords", async () => {
-    const base = routes[3].valid;
+    const base = routes.find((r) => r.name === "keyword-placement")!.valid;
     for (const missingKeywords of [
       "Docker",
       [1, 2],
@@ -312,8 +298,8 @@ describe("resume-shaped routes", () => {
       summary: "s".repeat(61_000),
     };
     const r = await call(
-      analyze,
-      req("ats/analyze", { mode: "self", resumeData: big }),
+      rewrite,
+      req("optimize/rewrite", { mode: "self", iteration: 1, resumeData: big }),
     );
     expect(r.status).toBe(413);
     expect(callServerAIMock).not.toHaveBeenCalled();

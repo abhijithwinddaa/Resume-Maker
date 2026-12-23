@@ -33,7 +33,7 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
   return (
     <div className="editor-step" role="region" aria-label="Resume editor">
       <div className="editor-left">
-        {/* Header actions (Self Score, cooldowns, exports) report problems
+        {/* Header actions (exports, cooldowns) report problems
             through the store; without this they failed silently here. */}
         {error && (
           <div className="error-banner editor-error" role="alert">

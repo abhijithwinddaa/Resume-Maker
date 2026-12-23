@@ -8,9 +8,9 @@ import type {
   ResumeData,
   SectionKey,
   SkillCategory,
-} from "../types/resume";
-import { DEFAULT_SECTION_ORDER } from "../types/resume";
-import { safeUrl } from "./safeUrl";
+} from "../types/resume.js";
+import { DEFAULT_SECTION_ORDER } from "../types/resume.js";
+import { safeUrl } from "./safeUrl.js";
 
 const str = (value: unknown): string => (typeof value === "string" ? value : "");
 const has = (value: unknown): boolean => str(value).trim().length > 0;

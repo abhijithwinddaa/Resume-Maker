@@ -1,6 +1,5 @@
-import type { ResumeData } from "../types/resume.js";
-import type { Requirement } from "./extractRequirements.js";
-import { isKnownKey } from "./taxonomy.js";
+import type { Requirement, RequirementOption } from "./extractRequirements.js";
+import { isKnownKey, TAXONOMY } from "./taxonomy.js";
 import { containsExactCase, escapeRegExp, isOneEditApart, padded, tokenize } from "./text.js";
 
 /**
@@ -59,38 +58,26 @@ export function collectEvidence(texts: EvidenceText[]): ResumeEvidence {
   return { sections, tokens };
 }
 
-export function buildEvidence(resume: ResumeData): ResumeEvidence {
-  const texts: EvidenceText[] = [];
-  const add = (kind: EvidenceKind, text: string | undefined, isList?: boolean) => {
-    texts.push({ kind, text, isList });
-  };
+type Spellings = Pick<RequirementOption, "keys" | "exactCase">;
 
-  add("summary", resume.summary);
-  for (const skill of resume.skills) add("skills", skill.skills);
+/**
+ * In a skills list "excel" is plainly the tool. In a sentence it has to be
+ * written as the name, or "excel at teamwork" would count.
+ */
+function names(section: Section, key: string, { exactCase }: Spellings): boolean {
+  if (!section.padded.includes(` ${key} `)) return false;
+  const written = exactCase.get(key);
+  return !written || section.isList || containsExactCase(section.original, written);
+}
 
-  if (resume.showExperience) {
-    for (const job of resume.experience) {
-      add("other", `${job.role} ${job.company}`);
-      for (const bullet of job.bullets) add("bullet", bullet);
-    }
-  }
-  for (const project of resume.projects) {
-    add("project", project.title);
-    add("project", project.techStack, true);
-    for (const bullet of project.bullets) add("bullet", bullet);
-  }
-  for (const entry of resume.volunteer ?? []) {
-    for (const bullet of entry.bullets) add("bullet", bullet);
-  }
-  for (const achievement of resume.achievements) add("bullet", achievement.text);
-  for (const education of resume.education) add("other", education.degree);
-  if (resume.showCertificates) {
-    for (const certificate of resume.certificates) {
-      add("other", `${certificate.name} ${certificate.description}`);
-    }
-  }
-
-  return collectEvidence(texts);
+/** The tools and techniques these texts name, whatever spelling they use. */
+export function hardSkillsIn(texts: EvidenceText[]): Set<string> {
+  const { sections } = collectEvidence(texts);
+  return new Set(
+    TAXONOMY.filter(
+      (entry) => entry.type === "hard" && entry.keys.some((key) => sections.some((s) => names(s, key, entry))),
+    ).map((entry) => entry.name),
+  );
 }
 
 export interface MatchResult {
@@ -125,19 +112,8 @@ export function matchRequirement(
 
   for (const option of requirement.options) {
     for (const key of option.keys) {
-      const needle = ` ${key} `;
-      const written = option.exactCase.get(key);
       for (const section of evidence.sections) {
-        if (!section.padded.includes(needle)) continue;
-        // In a skills list "excel" is plainly the tool. In a sentence it has
-        // to be written as the name, or "excel at teamwork" would count.
-        if (
-          written &&
-          !section.isList &&
-          !containsExactCase(section.original, written)
-        ) {
-          continue;
-        }
+        if (!names(section, key, option)) continue;
         const credit = EVIDENCE_CREDIT[section.kind];
         if (credit > best.credit) {
           best = { status: "matched", where: section.kind, via: option.name, credit };

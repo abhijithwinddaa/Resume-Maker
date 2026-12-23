@@ -1,33 +1,5 @@
-import {
-  analyzeResumeFeedback,
-  type ResumeFeedbackInsights,
-} from "../utils/resumeFeedback.js";
 import type { ResumeData } from "../types/resume.js";
 import { revertInventedMetrics } from "./truthGuard.js";
-
-export interface ATSBreakdownItem {
-  score: number;
-  weight: number;
-  feedback: string;
-  matchedKeywords?: string[];
-  missingKeywords?: string[];
-  matchedSkills?: string[];
-  missingSkills?: string[];
-}
-
-export interface ATSResult {
-  overallScore: number;
-  breakdown: {
-    keywordMatch: ATSBreakdownItem;
-    skillsAlignment: ATSBreakdownItem;
-    experienceRelevance: ATSBreakdownItem;
-    formatting: ATSBreakdownItem;
-    impact: ATSBreakdownItem;
-  };
-  topSuggestions: string[];
-  summaryVerdict: string;
-  qualityInsights?: ResumeFeedbackInsights;
-}
 
 export function extractJSON(text: string): string {
   const trimmed = text.trim();
@@ -98,105 +70,6 @@ function repairTruncatedJSON(json: string): string {
   for (let i = 0; i < openBraces; i++) repaired += "}";
 
   return repaired;
-}
-
-function uniqueSuggestions(items: string[], maxItems = 7): string[] {
-  const seen = new Set<string>();
-  const result: string[] = [];
-
-  for (const item of items) {
-    const normalized = item.trim();
-    if (!normalized) continue;
-    const key = normalized.toLowerCase();
-    if (seen.has(key)) continue;
-    seen.add(key);
-    result.push(normalized);
-    if (result.length >= maxItems) break;
-  }
-
-  return result;
-}
-
-/**
- * Backstop for the scoring prompt: a suggestion that quotes an example metric
- * ("e.g. 'reduced load time by 40%'") or tells the user to claim a skill "even
- * if" they lack it invites invented claims. Drop those; the prompt is the
- * primary fix, this only catches what slips through.
- */
-const INVENTED_EXAMPLE_PATTERNS: RegExp[] = [
-  /\d+\s*%/,
-  /\$\s?\d/,
-  /\d+\+?\s+(?:unit tests|users|tests|ms|seconds|hours)\b/i,
-  /\be\.g\.?,?\s*["'\u201c\u2018][^"'\u201d\u2019]*\d/i,
-  /\beven if\b/i,
-  /\blikely know\b/i,
-  /\bto pass (?:keyword|ats) filters\b/i,
-];
-
-export function filterInventedSuggestions(items: unknown[]): string[] {
-  return items.filter(
-    (item): item is string =>
-      typeof item === "string" &&
-      !INVENTED_EXAMPLE_PATTERNS.some((re) => re.test(item)),
-  );
-}
-
-function enrichATSResult(result: ATSResult, resumeData: ResumeData): ATSResult {
-  const qualityInsights = analyzeResumeFeedback(resumeData, {
-    matchedKeywords: [
-      ...(result.breakdown.keywordMatch.matchedKeywords || []),
-      ...(result.breakdown.skillsAlignment.matchedSkills || []),
-    ],
-    missingKeywords: [
-      ...(result.breakdown.keywordMatch.missingKeywords || []),
-      ...(result.breakdown.skillsAlignment.missingSkills || []),
-    ],
-  });
-
-  return {
-    ...result,
-    topSuggestions: uniqueSuggestions([
-      ...qualityInsights.suggestedEdits,
-      ...result.topSuggestions,
-    ]),
-    qualityInsights,
-  };
-}
-
-export function parseATSResultResponse(
-  rawResponse: string,
-  resumeData: ResumeData,
-  errorLabel: string,
-): ATSResult {
-  const jsonStr = extractJSON(rawResponse);
-
-  let parsed: ATSResult;
-  try {
-    parsed = JSON.parse(jsonStr) as ATSResult;
-  } catch {
-    throw new Error(
-      `AI returned invalid JSON for ${errorLabel}. Try again.\n\nRaw response preview: ${rawResponse.substring(0, 300)}...`,
-    );
-  }
-
-  if (
-    typeof parsed.overallScore !== "number" ||
-    !parsed.breakdown ||
-    !Array.isArray(parsed.topSuggestions)
-  ) {
-    throw new Error(
-      `AI response is missing required fields for ${errorLabel}.`,
-    );
-  }
-
-  parsed.topSuggestions = filterInventedSuggestions(parsed.topSuggestions);
-
-  parsed.overallScore = Math.max(
-    0,
-    Math.min(100, Math.round(parsed.overallScore)),
-  );
-
-  return enrichATSResult(parsed, resumeData);
 }
 
 function restoreLinks(parsed: ResumeData, original: ResumeData): void {
@@ -271,6 +144,9 @@ export function finalizeOptimizedResume(
   return revertInventedMetrics(parsed, originalResume, jobKeywords);
 }
 
+/** The AI answered, but not with a usable resume. Asking again often works. */
+export class UnusableAIReplyError extends Error {}
+
 export function parseOptimizedResumeResponse(
   rawResponse: string,
   originalResume: ResumeData,
@@ -283,7 +159,7 @@ export function parseOptimizedResumeResponse(
   try {
     parsed = JSON.parse(jsonStr) as ResumeData;
   } catch {
-    throw new Error(
+    throw new UnusableAIReplyError(
       `AI returned invalid JSON for ${errorLabel}. Try again.\n\nRaw response preview: ${rawResponse.substring(0, 300)}...`,
     );
   }
@@ -295,7 +171,7 @@ export function parseOptimizedResumeResponse(
     !parsed.projects ||
     !parsed.skills
   ) {
-    throw new Error(
+    throw new UnusableAIReplyError(
       `AI response is missing required fields for ${errorLabel}.`,
     );
   }

@@ -1,4 +1,4 @@
-import { VAGUE_BULLET_PATTERNS, WEAK_BULLET_PATTERNS } from "./resumeFeedback";
+import { VAGUE_BULLET_PATTERNS, WEAK_BULLET_PATTERNS } from "./resumeFeedback.js";
 
 /**
  * On-device STAR/XYZ check for a single bullet: "Did X (action), using/for Y

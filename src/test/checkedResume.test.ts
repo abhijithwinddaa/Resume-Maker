@@ -1,7 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearCheckedResume, readCheckedResume, saveCheckedResume } from "../utils/checkedResume";
 
-const RESUME = { text: "Asha Rao\nPython", links: ["https://github.com/asha"], fileName: "asha.pdf" };
+const RESUME = {
+  text: "Asha Rao\nPython",
+  links: ["https://github.com/asha"],
+  fileName: "asha.pdf",
+  role: "data-analyst",
+  jobPost: "",
+};
 const MINUTE = 60 * 1000;
 
 beforeEach(() => sessionStorage.clear());

@@ -15,7 +15,7 @@ import { saveAs } from "file-saver";
 import type { ResumeData, SectionKey } from "../types/resume";
 import type { TemplateCustomization } from "../types/templates";
 import { DEFAULT_CUSTOMIZATION } from "../types/templates";
-import { tokenizeText } from "./textFormatter";
+import { tokenizeText } from "./formatTokens";
 import { pruneForExport } from "./exportData";
 import { displayUrl, mailtoUrl, safeUrl, telUrl } from "./safeUrl";
 

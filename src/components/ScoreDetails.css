@@ -1,0 +1,124 @@
+.fixes-section {
+  margin-bottom: 20px;
+}
+
+.fixes-section h4 {
+  margin: 0 0 8px;
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+}
+
+.fix-list {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.fix-card {
+  padding: 14px;
+  border: 1px solid var(--border-color);
+  border-radius: 12px;
+  background: var(--bg-secondary);
+  overflow-wrap: anywhere;
+}
+
+.fix-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.fix-card h5 {
+  margin: 0;
+  color: var(--text-primary);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.fix-card p,
+.fixes-section > p {
+  margin: 8px 0 0;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.fix-card blockquote {
+  margin: 8px 0 0;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--bg-hover);
+  color: var(--text-primary);
+  font-size: 13px;
+}
+
+.fix-card .keyword-tags {
+  margin: 8px 0 0;
+}
+
+.fix-card .tag {
+  border: 1px solid var(--border-strong);
+  background: var(--bg-primary);
+  color: var(--text-primary);
+}
+
+.fix-points {
+  flex: none;
+  padding: 2px 8px;
+  border-radius: 10px;
+  background: var(--success-bg);
+  color: var(--success-text);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.skill-group {
+  margin-bottom: 14px;
+}
+
+.skill-group h5 {
+  margin: 0;
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.skill-group > p {
+  margin: 2px 0 8px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.skill-group .keyword-tags {
+  margin-bottom: 0;
+}
+
+.tag-listed,
+.tag-misspelled {
+  border: 1px solid var(--warning-text);
+  background: var(--warning-bg);
+  color: var(--warning-text);
+}
+
+.tag small {
+  opacity: 0.75;
+}
+
+.score-warning {
+  margin: 0 0 16px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--warning-bg);
+  color: var(--warning-text);
+  font-size: 13px;
+}
+
+.score-verdict .target-picker {
+  margin: 6px 0;
+}

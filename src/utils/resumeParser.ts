@@ -92,7 +92,7 @@ PARSING RULES:
 2. If the resume has a WORK EXPERIENCE or PROFESSIONAL EXPERIENCE section, put those entries in "experience" array and set "showExperience" to true
 3. If there is NO work experience section, set "experience" to [] and "showExperience" to false
 4. Personal projects (not work) go into "projects" array
-5. For techStack: list all technologies, tools, and frameworks mentioned in each project
+5. For techStack: list only the technologies written in that same project. If the project names none, use "". NEVER copy the skills section into a project
 6. Keep bullet points EXACTLY as they appear — do NOT rephrase, shorten, or "improve" them. Preserve the original wording.
 7. Group skills into logical categories (Languages, Frameworks, Tools, Databases, etc.)
 8. If no certificates section is found, use an empty array and set showCertificates to false

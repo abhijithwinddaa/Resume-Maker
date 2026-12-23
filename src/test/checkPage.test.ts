@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AVERAGE, STRONG } from "../scoring/fixtures/plainResumes";
 import { ROLES } from "../scoring/roles";
+import { toShares } from "../scoring/wording";
 import { readCheckedResume } from "../utils/checkedResume";
 
 const readPdf = vi.hoisted(() => vi.fn());
@@ -11,7 +12,6 @@ vi.mock("../check/readPdf", () => ({ readPdf }));
 vi.mock("../utils/analytics", () => ({ initAnalytics: vi.fn(), trackPageView: vi.fn(), trackEvent }));
 
 import { continueUrl, startCheck } from "../check/main";
-import { toShares } from "../check/view";
 
 const markup = new DOMParser().parseFromString(readFileSync("check/index.html", "utf8"), "text/html").body.innerHTML;
 const $ = <T extends HTMLElement = HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
@@ -109,6 +109,8 @@ describe("the instant check", () => {
       text: AVERAGE,
       links: ["https://github.com/priya"],
       fileName: "Asha_Rao_Resume.pdf",
+      role: "data-analyst",
+      jobPost: "",
     });
 
     // Back on this page with another file: the first one must not be opened instead.
@@ -116,6 +118,20 @@ describe("the instant check", () => {
     choosePdf();
     await vi.waitFor(() => expect(status()).toContain("scan or a picture"));
     expect(readCheckedResume(Date.now())).toBeNull();
+  });
+
+  it("carries a pasted job post too, so the score stays the same", () => {
+    open();
+    role("job-post").click();
+    $<HTMLTextAreaElement>("[data-job]").value = "  Data analyst intern. Must have: Python, SQL, Excel.  ";
+    paste(STRONG);
+    const link = $<HTMLAnchorElement>("[data-continue]");
+    link.addEventListener("click", (e) => e.preventDefault());
+    link.click();
+    expect(readCheckedResume(Date.now())).toMatchObject({
+      role: null,
+      jobPost: "Data analyst intern. Must have: Python, SQL, Excel.",
+    });
   });
 
   it("explains a scan, and offers both ways on", async () => {

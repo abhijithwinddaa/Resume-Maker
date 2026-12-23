@@ -1,9 +1,8 @@
 import { flushServerErrors } from "../../src/server/errorReporting.js";
 import { buildOptimizePrompt } from "../../src/utils/optimizePrompt.js";
-import {
-  parseOptimizedResumeResponse,
-  type ATSResult,
-} from "../../src/server/aiParsing.js";
+import { parseOptimizedResumeResponse, UnusableAIReplyError } from "../../src/server/aiParsing.js";
+import { missingTerms } from "../../src/scoring/instantCheck.js";
+import { scoreResume } from "../../src/scoring/scoreResume.js";
 import { buildSelfOptimizePrompt } from "../../src/utils/selfOptimizePrompt.js";
 import { OPTIMIZE_PROMPT_VERSION } from "../../src/utils/optimizePromptShared.js";
 import {
@@ -33,7 +32,6 @@ import {
   safeErrorResponse,
   optionalString,
   readResumeData,
-  readATSResult,
   MAX_JOB_DESCRIPTION_CHARS,
 } from "../../src/server/requestValidation.js";
 
@@ -75,7 +73,6 @@ async function handleRequestUnsafe(request: Request): Promise<Response> {
   const body = parsedBody.body;
 
   const resumeData = readResumeData<ResumeData>(body);
-  const atsResult = readATSResult<ATSResult>(body);
   const mode = body.mode;
   if (mode !== "jd" && mode !== "self") {
     return jsonResponse({ error: 'mode must be "jd" or "self".' }, 400);
@@ -112,7 +109,6 @@ async function handleRequestUnsafe(request: Request): Promise<Response> {
     mode,
     resumeData,
     jobDescription,
-    atsResult,
     iteration,
     OPTIMIZE_PROMPT_VERSION,
   );
@@ -130,49 +126,55 @@ async function handleRequestUnsafe(request: Request): Promise<Response> {
           }
         }
 
+        // The same score the person sees tells the AI what to work on.
+        const check = scoreResume(resumeData, mode === "jd" ? jobDescription || "" : "");
         const prompt =
           mode === "jd"
             ? buildOptimizePrompt(
                 redactContactForAI(resumeData),
                 jobDescription || "",
-                atsResult,
+                check,
                 iteration,
               )
             : buildSelfOptimizePrompt(
                 redactContactForAI(resumeData),
-                atsResult,
+                check,
                 iteration,
               );
 
-        const rawResponse = await callServerAI(
-          [
-            {
-              role: "system",
-              content:
-                mode === "jd"
-                  ? "You are an expert resume optimizer. You output ONLY valid JSON. No markdown, no explanation, no code fences. Incorporate a missing keyword only where the existing resume already shows evidence for it; otherwise leave it out. Never add tools, skills, titles, employers, numbers or outcomes that are not in the resume."
-                  : "You are an expert resume optimizer. You output ONLY valid JSON. No markdown, no explanation, no code fences. Improve wording and structure only. Never add tools, skills, titles, employers, numbers or outcomes that are not in the resume.",
-            },
-            {
-              role: "user",
-              content: prompt,
-            },
-          ],
-          request.signal,
-          // Returns the whole rewritten resume, so it needs real headroom.
-          { maxTokens: 6000 },
-        );
+        const askForRewrite = async () => {
+          const rawResponse = await callServerAI(
+            [
+              {
+                role: "system",
+                content:
+                  mode === "jd"
+                    ? "You are an expert resume optimizer. You output ONLY valid JSON. No markdown, no explanation, no code fences. Improve wording and structure for the target job. A line about one job or project may only use what that same job or project already mentions. Never add tools, skills, titles, employers, numbers or outcomes that are not in the resume."
+                    : "You are an expert resume optimizer. You output ONLY valid JSON. No markdown, no explanation, no code fences. Improve wording and structure only. Never add tools, skills, titles, employers, numbers or outcomes that are not in the resume.",
+              },
+              {
+                role: "user",
+                content: prompt,
+              },
+            ],
+            request.signal,
+            // Returns the whole rewritten resume, so it needs real headroom.
+            { maxTokens: 6000 },
+          );
 
-        const parsed = parseOptimizedResumeResponse(
-          rawResponse,
-          resumeData,
-          mode === "jd" ? "resume optimization" : "self resume optimization",
-          // Keywords the job wants; the guard reverts any the resume can't back.
-          [
-            ...(atsResult?.breakdown?.keywordMatch?.missingKeywords ?? []),
-            ...(atsResult?.breakdown?.skillsAlignment?.missingSkills ?? []),
-          ],
-        );
+          return parseOptimizedResumeResponse(
+            rawResponse,
+            resumeData,
+            mode === "jd" ? "resume optimization" : "self resume optimization",
+            // Keywords the job wants; the guard reverts any the resume can't back.
+            missingTerms(check),
+          );
+        };
+
+        const parsed = await askForRewrite().catch((error) => {
+          if (error instanceof UnusableAIReplyError) return askForRewrite();
+          throw error;
+        });
 
         if (cacheAllowed) {
           await writeServerCache(operation, cacheKey, parsed);

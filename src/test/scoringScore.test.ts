@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createEmptyResume, type ResumeData } from "../types/resume";
-import { scoreMatch, CAPPED_TOTAL, type MatchScore } from "../scoring/score";
+import { CAPPED_TOTAL, type MatchScore } from "../scoring/score";
+import { scoreResume } from "../scoring/scoreResume";
 import { extractRequirements } from "../scoring/extractRequirements";
 import { SCORING_PAIRS } from "../scoring/fixtures/pairs";
 import { tokenize } from "../scoring/text";
@@ -38,18 +39,18 @@ function resumeWith(parts: { skills?: string; bullets?: string[]; summary?: stri
 const req = (score: MatchScore, name: string) =>
   score.requirements.find((r) => r.name === name)!;
 
-describe("scoreMatch", () => {
+describe("scoreResume", () => {
   it("gives the same result every time", () => {
     const pair = SCORING_PAIRS[0];
-    const first = scoreMatch(pair.resume, pair.jobDescription);
+    const first = scoreResume(pair.resume, pair.jobDescription);
     for (let i = 0; i < 5; i++) {
-      expect(scoreMatch(pair.resume, pair.jobDescription)).toEqual(first);
+      expect(scoreResume(pair.resume, pair.jobDescription)).toEqual(first);
     }
   });
 
   it("credits a skill used in a bullet more than one only listed", () => {
-    const listed = scoreMatch(resumeWith({ skills: "React" }), JD);
-    const used = scoreMatch(
+    const listed = scoreResume(resumeWith({ skills: "React" }), JD);
+    const used = scoreResume(
       resumeWith({ bullets: ["Built the storefront in React for 3 clubs"] }),
       JD,
     );
@@ -60,18 +61,18 @@ describe("scoreMatch", () => {
 
   it("does not read ordinary words as skills", () => {
     const jd = "Analyst\n\nRequirements:\n- Excel\n- SQL";
-    const prose = scoreMatch(
+    const prose = scoreResume(
       resumeWith({ bullets: ["Helped the team excel at reporting every week"] }),
       jd,
     );
     expect(req(prose, "Excel").status).toBe("missing");
 
-    const list = scoreMatch(resumeWith({ skills: "sql, excel" }), jd);
+    const list = scoreResume(resumeWith({ skills: "sql, excel" }), jd);
     expect(req(list, "Excel").status).toBe("matched");
   });
 
   it("flags a misspelt skill instead of counting or dropping it", () => {
-    const score = scoreMatch(resumeWith({ skills: "Reactt, Typescirpt" }), JD);
+    const score = scoreResume(resumeWith({ skills: "Reactt, Typescirpt" }), JD);
     const ts = req(score, "TypeScript");
     expect(ts.status).toBe("typo");
     expect(ts.typo).toBe("Typescirpt");
@@ -80,8 +81,8 @@ describe("scoreMatch", () => {
   });
 
   it("accepts either side of an 'A or B' requirement", () => {
-    const mysql = scoreMatch(resumeWith({ skills: "MySQL" }), JD);
-    const postgres = scoreMatch(resumeWith({ skills: "Postgres" }), JD);
+    const mysql = scoreResume(resumeWith({ skills: "MySQL" }), JD);
+    const postgres = scoreResume(resumeWith({ skills: "Postgres" }), JD);
     expect(req(mysql, "MySQL or PostgreSQL").via).toBe("MySQL");
     expect(req(postgres, "MySQL or PostgreSQL").via).toBe("PostgreSQL");
     expect(req(mysql, "MySQL or PostgreSQL").credit).toBe(
@@ -90,11 +91,11 @@ describe("scoreMatch", () => {
   });
 
   it("never drops when a required skill is added, or rises when one is removed", () => {
-    const without = scoreMatch(
+    const without = scoreResume(
       resumeWith({ skills: "React", bullets: ["Built the storefront in React for 3 clubs"] }),
       JD,
     );
-    const withJest = scoreMatch(
+    const withJest = scoreResume(
       resumeWith({ skills: "React, Jest", bullets: ["Built the storefront in React for 3 clubs"] }),
       JD,
     );
@@ -111,8 +112,8 @@ describe("scoreMatch", () => {
       "Built the storefront for 3 college clubs",
       "Wrote tests covering 40 components and the data layer",
     ];
-    const shown = scoreMatch(resumeWith({ bullets }), JD);
-    const stuffed = scoreMatch(
+    const shown = scoreResume(resumeWith({ bullets }), JD);
+    const stuffed = scoreResume(
       resumeWith({ skills: "React, TypeScript, Jest, MySQL", bullets: plainBullets }),
       JD,
     );
@@ -130,14 +131,14 @@ describe("scoreMatch", () => {
         "Led a team of 4 to ship the refunds flow in 6 weeks",
       ],
     });
-    const score = scoreMatch(polished, JD);
+    const score = scoreResume(polished, JD);
     expect(score.mustCoverage).toBeLessThan(0.5);
     expect(score.total).toBeLessThanOrEqual(CAPPED_TOTAL);
   });
 
   it("reports a total that is the weighted average of its parts", () => {
     for (const pair of SCORING_PAIRS) {
-      const score = scoreMatch(pair.resume, pair.jobDescription);
+      const score = scoreResume(pair.resume, pair.jobDescription);
       const weight = score.parts.reduce((sum, p) => sum + p.weight, 0);
       const average = score.parts.reduce((sum, p) => sum + p.weight * p.score, 0) / weight;
       if (!score.capped) expect(Math.abs(score.total - average)).toBeLessThanOrEqual(1);
@@ -147,7 +148,7 @@ describe("scoreMatch", () => {
   });
 
   it("scores without a keyword part when the job names no skills", () => {
-    const score = scoreMatch(SCORING_PAIRS[0].resume, "We are hiring. Apply now.");
+    const score = scoreResume(SCORING_PAIRS[0].resume, "We are hiring. Apply now.");
     expect(score.parts.map((p) => p.id)).toEqual(["bullets", "completeness"]);
     expect(score.mustCoverage).toBeNull();
   });
@@ -187,7 +188,7 @@ describe("scoring golden set", () => {
   it("ranks the strong match above the partial one", () => {
     const total = (id: string) => {
       const pair = SCORING_PAIRS.find((p) => p.id === id)!;
-      return scoreMatch(pair.resume, pair.jobDescription).total;
+      return scoreResume(pair.resume, pair.jobDescription).total;
     };
     expect(total("backend-java-strong")).toBeGreaterThan(total("frontend-intern-partial"));
     expect(total("backend-java-strong")).toBeGreaterThan(total("data-analyst-gap"));

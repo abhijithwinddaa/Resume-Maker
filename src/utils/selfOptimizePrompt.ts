@@ -1,8 +1,8 @@
 import type { ResumeData } from "../types/resume.js";
-import type { ATSResult } from "../server/aiParsing.js";
+import type { InstantCheck } from "../scoring/instantCheck.js";
 import {
+  buildMatchReport,
   buildOptimizationWritingContract,
-  buildQualitySignalsBlock,
   OPTIMIZE_PROMPT_VERSION,
   buildUntrustedNote,
   wrapUntrusted,
@@ -15,17 +15,9 @@ import {
  */
 export function buildSelfOptimizePrompt(
   resumeData: ResumeData,
-  atsReport: ATSResult,
+  check: InstantCheck,
   iteration: number,
 ): string {
-  const missingKeywords =
-    atsReport.breakdown.keywordMatch.missingKeywords?.join(", ") || "none";
-  const missingSkills =
-    atsReport.breakdown.skillsAlignment.missingSkills?.join(", ") || "none";
-  const suggestions = atsReport.topSuggestions
-    .map((s, i) => `${i + 1}. ${s}`)
-    .join("\n");
-  const qualitySignals = buildQualitySignalsBlock(atsReport);
   const writingContract = buildOptimizationWritingContract();
 
   return `You are an expert resume optimizer. This is optimization iteration #${iteration}.
@@ -33,41 +25,23 @@ Prompt version: ${OPTIMIZE_PROMPT_VERSION}.
 There is NO specific job description — you are optimizing for GENERAL best practices and ATS readiness.
 
 ## CONTEXT
-The resume was self-scored and got **${atsReport.overallScore}/100**.
+The resume was scored on its writing and basics and got **${check.total}/100**.
 Improve it only through truthful edits. A lower score on an honest resume beats a
 higher score on one the candidate cannot defend in an interview.
 ${buildUntrustedNote()}
 
-## SELF-ATS SCAN REPORT
-- **Overall Score**: ${atsReport.overallScore}/100
-- **Industry Keywords**: ${atsReport.breakdown.keywordMatch.score}/100 — ${atsReport.breakdown.keywordMatch.feedback}
-- **Skills Presentation**: ${atsReport.breakdown.skillsAlignment.score}/100 — ${atsReport.breakdown.skillsAlignment.feedback}
-- **Content Quality**: ${atsReport.breakdown.experienceRelevance.score}/100 — ${atsReport.breakdown.experienceRelevance.feedback}
-- **ATS Formatting**: ${atsReport.breakdown.formatting.score}/100 — ${atsReport.breakdown.formatting.feedback}
-- **Impact & Metrics**: ${atsReport.breakdown.impact.score}/100 — ${atsReport.breakdown.impact.feedback}
-
-## MISSING INDUSTRY KEYWORDS (ADD ONLY WITH EVIDENCE)
-${missingKeywords}
-
-## MISSING SKILLS (ADD ONLY WITH EVIDENCE)
-${missingSkills}
-
-## SUGGESTIONS TO IMPLEMENT
-${suggestions}
-
-## LOCAL QUALITY SIGNALS (DETERMINISTIC CHECKS)
-${qualitySignals}
+${buildMatchReport(resumeData, check)}
 
 ## WRITING CONTRACT
 ${writingContract}
 
 ## CRITICAL INSTRUCTIONS
-1. **Missing keywords: use one only where the existing resume already shows evidence for it** — the same tool under another name, a direct synonym, or work that plainly is that thing. Surface it in the bullet that holds the evidence.
-2. **No evidence? Leave it out** — out of bullets, summary AND skills. Never add a tool, platform, or skill the resume gives no sign the candidate has used.
-3. **Implement the suggestions** — when they can be done truthfully.
+1. **Bring out what is already there** — name the tools, skills and results an entry already mentions, clearly and early in its bullets.
+2. **Never add a tool, platform or skill** the same entry doesn't mention — not in bullets, not in its tech stack. Never add one to the summary or skills that the resume doesn't mention at all. Any line that does is thrown away.
+3. **Improve the writing** as the report asks — when it can be done truthfully.
 4. **Use accurate action verbs** — Built, Designed, Implemented, Optimized, Deployed, Reduced, Automated, etc. Use Led, Architected, Scaled or Owned only when the original supports that level; keep "helped"/"contributed" roles as such.
 5. **Never introduce a number** — reuse the metrics, counts, and years already in the resume. Do not estimate, round up, or add new percentages, user counts, or years of experience.
-6. **Summary must be strong** — Front-load with the candidate's top strengths and domain expertise.
+6. **Summary** — Two short sentences built only from what the resume says. Describe the candidate by their degree or a role they have held, never by a job title they haven't had. Name skills as skills; don't say what they were used for unless an entry says so.
 7. **Keep it truthful** — Rephrase and enhance, but don't fabricate experience.
 8. **Education & Contact** — Keep as-is. NEVER remove or change any URLs/links.
 9. **The resume MUST fit on a single page** — Be concise. Each bullet point should be 1-2 lines max.

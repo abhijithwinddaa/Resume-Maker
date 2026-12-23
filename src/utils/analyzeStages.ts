@@ -7,7 +7,6 @@
 export const ANALYZE_STAGES = [
   "Reading your PDF",
   "Understanding your resume",
-  "Scoring your resume",
 ] as const;
 
 export interface AnalyzeStage {
@@ -23,9 +22,6 @@ export function getAnalyzeStage(message: string): AnalyzeStage {
 
   if (ocr) {
     return { current: 0, ocr: { page: Number(ocr[1]), total: Number(ocr[2]) } };
-  }
-  if (lowered.includes("ats") || lowered.includes("analyz")) {
-    return { current: 2 };
   }
   if (lowered.includes("pars")) {
     return { current: 1 };

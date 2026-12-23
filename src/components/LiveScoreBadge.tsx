@@ -1,16 +1,17 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { Activity, X } from "lucide-react";
 import type { ResumeData } from "../types/resume";
-import { computeLiveScore } from "../utils/liveScore";
+import { scoreResume } from "../scoring/scoreResume";
+import { NO_SKILLS_NOTE, bandOf, hasSkills } from "../scoring/wording";
+import { useScoreTarget } from "../hooks/useScoreTarget";
+import { TargetPicker } from "./TargetPicker";
 import "./LiveScoreBadge.css";
 
 interface LiveScoreBadgeProps {
   resume: ResumeData;
-  /** Keywords from the last job-description scan; empty for no job. */
-  jobKeywords: string[];
-  /** Runs the full AI score. */
-  onFullScore: () => void;
-  fullScoreDisabled?: boolean;
+  /** Opens the score screen: the same number, with everything behind it. */
+  onOpenScore: () => void;
+  onPasteJobPost: () => void;
 }
 
 const TWEEN_MS = 450;
@@ -20,9 +21,7 @@ function prefersReducedMotion(): boolean {
   return window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
 }
 
-function tone(score: number): "good" | "fair" | "low" {
-  return score >= 75 ? "good" : score >= 50 ? "fair" : "low";
-}
+const TONES = { high: "good", middle: "fair", low: "low" } as const;
 
 /** Counts from the previous value to the new one so changes are noticeable. */
 function useTweenedNumber(target: number): number {
@@ -54,33 +53,29 @@ function useTweenedNumber(target: number): number {
   return shown;
 }
 
-export function LiveScoreBadge({
-  resume,
-  jobKeywords,
-  onFullScore,
-  fullScoreDisabled,
-}: LiveScoreBadgeProps) {
+export function LiveScoreBadge({ resume, onOpenScore, onPasteJobPost }: LiveScoreBadgeProps) {
+  const { post, roleLabel } = useScoreTarget();
   // Typing stays instant; the check catches up a moment later.
   const deferredResume = useDeferredValue(resume);
-  const live = useMemo(
-    () => computeLiveScore(deferredResume, jobKeywords),
-    [deferredResume, jobKeywords],
-  );
-  const shown = useTweenedNumber(live.score);
+  const check = useMemo(() => scoreResume(deferredResume, post), [deferredResume, post]);
+  const { total, fixes, skills } = check;
+  const shown = useTweenedNumber(total);
 
   const [delta, setDelta] = useState<number | null>(null);
-  const previousScoreRef = useRef(live.score);
+  const previousRef = useRef({ total, post });
   useEffect(() => {
-    const change = live.score - previousScoreRef.current;
-    previousScoreRef.current = live.score;
+    const previous = previousRef.current;
+    previousRef.current = { total, post };
+    const change = total - previous.total;
     if (change === 0) return;
-    const show = requestAnimationFrame(() => setDelta(change));
+    // Another job is a different question, not a better or worse resume.
+    const show = requestAnimationFrame(() => setDelta(post === previous.post ? change : null));
     const hide = window.setTimeout(() => setDelta(null), DELTA_VISIBLE_MS);
     return () => {
       cancelAnimationFrame(show);
       window.clearTimeout(hide);
     };
-  }, [live.score]);
+  }, [total, post]);
 
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -102,7 +97,8 @@ export function LiveScoreBadge({
     };
   }, [open]);
 
-  const level = tone(live.score);
+  const level = TONES[bandOf(total).id];
+  const asked = Object.values(skills).flat().length;
 
   return (
     <div className="live-score" ref={rootRef}>
@@ -112,8 +108,8 @@ export function LiveScoreBadge({
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
         aria-haspopup="dialog"
-        aria-label={`Live check: ${live.score} out of 100. Show what to improve.`}
-        title="Instant on-device check — no AI used"
+        aria-label={`Live check: ${total} out of 100. Show what to improve.`}
+        title="Updates as you type. No AI."
         data-tour="live-score"
       >
         <Activity size={14} aria-hidden="true" />
@@ -121,7 +117,7 @@ export function LiveScoreBadge({
         <span className="live-score-value">{shown}</span>
         {delta !== null && (
           <span
-            key={`${live.score}`}
+            key={total}
             className={`live-score-delta ${delta > 0 ? "is-up" : "is-down"}`}
             aria-hidden="true"
           >
@@ -131,13 +127,13 @@ export function LiveScoreBadge({
       </button>
       {/* Screen readers hear the settled number, not every tween frame. */}
       <span className="sr-only" aria-live="polite">
-        Live check {live.score}
+        Live check {total}
       </span>
 
       {open && (
         <div className="live-score-popover" role="dialog" aria-label="Live check details">
           <div className="live-score-popover-head">
-            <strong>Live check · {live.score}/100</strong>
+            <strong>Live check · {total}/100</strong>
             <button
               type="button"
               className="live-score-close"
@@ -147,36 +143,45 @@ export function LiveScoreBadge({
               <X size={14} />
             </button>
           </div>
+          <TargetPicker
+            onPasteJobPost={() => {
+              setOpen(false);
+              onPasteJobPost();
+            }}
+          />
           <p className="live-score-explain">
-            Updates as you type, using quick checks on this device: completeness,
-            action verbs, measurable results, and summary quality
-            {live.keywordCoverage
-              ? `, plus ${live.keywordCoverage.found} of ${live.keywordCoverage.total} job keywords`
-              : ""}
-            .
+            {!post
+              ? "This only covers how your resume is written. Pick a job to check your skills too."
+              : hasSkills(check)
+                ? `You show ${skills.shown.length} of the ${asked} skills ${roleLabel ? "this role usually asks for" : "this job post asks for"} in your work.`
+                : NO_SKILLS_NOTE}
           </p>
-          {live.issues.length > 0 ? (
+          {fixes.length > 0 ? (
             <>
-              <p className="live-score-subhead">Improve next</p>
+              <p className="live-score-subhead">Fix these first</p>
               <ul className="live-score-issues">
-                {live.issues.map((issue) => (
-                  <li key={issue}>{issue}</li>
+                {fixes.map((fix) => (
+                  <li key={fix.kind}>
+                    {fix.title}
+                    {fix.names && <strong> {fix.names.join(", ")}</strong>}
+                    {fix.quote && <q>{fix.quote}</q>}
+                    {fix.points > 0 && <span className="live-score-points">+{fix.points}</span>}
+                  </li>
                 ))}
               </ul>
             </>
           ) : (
-            <p className="live-score-allgood">Nothing obvious left to fix.</p>
+            <p className="live-score-allgood">Nothing big left to fix.</p>
           )}
           <button
             type="button"
             className="live-score-full"
             onClick={() => {
               setOpen(false);
-              onFullScore();
+              onOpenScore();
             }}
-            disabled={fullScoreDisabled}
           >
-            Get the full AI score
+            See the full check
           </button>
         </div>
       )}

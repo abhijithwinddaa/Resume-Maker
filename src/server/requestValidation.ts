@@ -11,7 +11,6 @@ export const MAX_KEYWORD_ITEMS = 100;
 export const MAX_KEYWORD_CHARS = 60;
 export const MAX_RESUME_TEXT_CHARS = 30_000;
 export const MAX_RESUME_JSON_CHARS = 60_000;
-export const MAX_ATS_RESULT_JSON_CHARS = 30_000;
 
 /** An error whose message is safe to show to the user as-is. */
 export class RequestValidationError extends Error {
@@ -259,41 +258,6 @@ export function readResumeData<T>(
     );
   }
   return normalizeResumeLike<T>(value);
-}
-
-const SCORE_ITEMS = [
-  "keywordMatch",
-  "skillsAlignment",
-  "experienceRelevance",
-  "formatting",
-  "impact",
-] as const;
-
-/** Shape check for a prior ATS result, as used by the rewrite prompt builders. */
-export function isATSResultLike(value: unknown): boolean {
-  if (!isRecord(value)) return false;
-  if (typeof value.overallScore !== "number") return false;
-  if (!Array.isArray(value.topSuggestions)) return false;
-  if (!isRecord(value.breakdown)) return false;
-  const breakdown = value.breakdown;
-  return SCORE_ITEMS.every((item) => isRecord(breakdown[item]));
-}
-
-export function readATSResult<T>(
-  body: Record<string, unknown>,
-  key = "atsResult",
-): T {
-  const value = body[key];
-  if (value === undefined || value === null) {
-    throw new RequestValidationError(`${key} is required.`, 400);
-  }
-  if (!isATSResultLike(value)) {
-    throw new RequestValidationError(`${key} is not a valid ATS result.`, 400);
-  }
-  if (JSON.stringify(value).length > MAX_ATS_RESULT_JSON_CHARS) {
-    throw new RequestValidationError(`${key} is too large.`, 413);
-  }
-  return value as T;
 }
 
 /**

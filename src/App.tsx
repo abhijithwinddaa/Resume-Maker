@@ -21,16 +21,7 @@ import type { AppMode } from "./store/appStore";
 import type { ResumeData } from "./types/resume";
 import { createEmptyResume } from "./types/resume";
 
-import {
-  parseResumeFromText,
-  analyzeATSScore,
-  optimizeResumeLoop,
-  selfATSScore,
-  selfOptimizeLoop,
-  setServerAuthTokenGetter,
-  type ATSResult,
-  type OptimizeProgress,
-} from "./utils/aiService";
+import { parseResumeFromText, setServerAuthTokenGetter } from "./utils/aiService";
 import { setAuthedApiTokenGetter } from "./utils/authedApi";
 import { recordCampaignAttribution } from "./utils/campaignAttribution";
 import {
@@ -80,7 +71,6 @@ import { isAdminEmail } from "./utils/adminAccess";
 import {
   FileText,
   Upload,
-  Search,
   Download,
   RotateCcw,
   Trophy,
@@ -117,6 +107,9 @@ import { ScoreScreen } from "./components/ScoreScreen";
 import { EditorScreen } from "./components/EditorScreen";
 import { ExportControls } from "./components/ExportControls";
 import { LiveScoreBadge } from "./components/LiveScoreBadge";
+import { useScoreTarget } from "./hooks/useScoreTarget";
+import { scoreResume } from "./scoring/scoreResume";
+import { improveResume, type Improvement } from "./utils/improveResume";
 import type { SharePlacement } from "./components/ShareCard";
 import {
   canPromptForFeedback,
@@ -181,11 +174,11 @@ function App() {
   const resumeData = useAppStore((s) => s.resumeData);
   const setResumeData = useAppStore((s) => s.setResumeData);
   const loadResume = useAppStore((s) => s.loadResume);
-  const atsResult = useAppStore((s) => s.atsResult);
-  const setATSResult = useAppStore((s) => s.setATSResult);
+  const setJdText = useAppStore((s) => s.setJdText);
+  const setTargetRole = useAppStore((s) => s.setTargetRole);
+  const target = useScoreTarget();
   const isOptimizing = useAppStore((s) => s.isOptimizing);
   const setIsOptimizing = useAppStore((s) => s.setIsOptimizing);
-  const setOptimizeProgress = useAppStore((s) => s.setOptimizeProgress);
   const setPreviousScore = useAppStore((s) => s.setPreviousScore);
   const loadingMessage = useAppStore((s) => s.loadingMessage);
   const setLoadingMessage = useAppStore((s) => s.setLoadingMessage);
@@ -548,14 +541,12 @@ function App() {
   }, [mode, step, user?.id]);
 
   useEffect(() => {
-    if (!user?.id || mode !== "ats" || step !== "score" || !atsResult) {
-      return;
-    }
+    if (!user?.id || mode !== "ats" || step !== "score") return;
 
     if (trackedAtsUsageRef.current) return;
     trackedAtsUsageRef.current = true;
     void recordFeatureUsage("ats_resume_edit");
-  }, [atsResult, mode, step, user?.id]);
+  }, [mode, step, user?.id]);
 
   useEffect(() => {
     if (user || step !== "landing") {
@@ -714,7 +705,7 @@ function App() {
   }, [isPdfLoading]);
 
   useEffect(() => {
-    if (!user?.id || step !== "score" || !atsResult) return;
+    if (!user?.id || step !== "score") return;
     // A first-time user gets the score guide on this visit, not a request to
     // rate an app they haven't understood yet; the prompt waits for a later one.
     if (!hasSeenTour("score")) {
@@ -729,11 +720,9 @@ function App() {
     setFeedbackAskedAfterDownload(false);
     setFeedbackInitialTab("my");
     setShowFeedbackPanel(true);
-    trackEvent("feedback_prompt_shown", {
-      trigger: "ats_score",
-      overall_score: atsResult.overallScore,
-    });
-  }, [atsResult, step, user?.id]);
+    trackEvent("feedback_prompt_shown", { trigger: "ats_score" });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [step, user?.id]);
 
   useEffect(() => {
     if (step !== "score" && step !== "editor") {
@@ -752,8 +741,7 @@ function App() {
     index,
   })).filter(
     ({ index }) =>
-      (index !== 0 || uploadedFileName || analyzeStage.current === 0) &&
-      (index !== 2 || mode === "ats" || analyzeStage.current === 2),
+      index !== 0 || uploadedFileName || analyzeStage.current === 0,
   );
   const analyzeCooldownRemaining = useMemo(
     () => (cooldownRemaining < 0 ? 0 : getRateLimitRemaining("analyze", 30000)),
@@ -779,82 +767,42 @@ function App() {
   const useStickyMobileActions =
     isCompactScreen && !isMobileKeyboardOpen && !isTextEntryFocused;
 
-  // The live check counts the last job scan's keywords; with no job, none.
-  const liveScoreKeywords = useMemo(() => {
-    if (!jdText.trim() || !atsResult) return [];
-    const { keywordMatch, skillsAlignment } = atsResult.breakdown;
-    return [
-      ...(keywordMatch.matchedKeywords || []),
-      ...(keywordMatch.missingKeywords || []),
-      ...(skillsAlignment.matchedSkills || []),
-      ...(skillsAlignment.missingSkills || []),
-    ];
-  }, [atsResult, jdText]);
-
   /* ── Review AI changes before they touch the resume ──── */
   const [pendingReview, setPendingReview] = useState<{
     original: ResumeData;
     optimized: ResumeData;
-    atsResult: ATSResult | null;
     changes: ResumeChange[];
   } | null>(null);
-  // The score a partial apply made out of date; any new score clears it.
-  const [staleScore, setStaleScore] = useState<ATSResult | null>(null);
   const [optimizeNotice, setOptimizeNotice] = useState<string | null>(null);
 
   // A review only applies to the resume it was computed from; once the
   // resume changes (edits, a new parse) it would merge onto the wrong base.
   const activeReview =
     pendingReview && pendingReview.original === resumeData ? pendingReview : null;
-  const scoreIsStale = staleScore !== null && staleScore === atsResult;
 
-  const presentOptimizationForReview = (
-    original: ResumeData,
-    result: OptimizeProgress,
-    trackingMode: "self_optimize" | "jd_optimize",
-  ) => {
-    setOptimizeNotice(null);
-    if (!result.finalResume) {
-      setOptimizeDone(true);
-      return;
-    }
-    const changes = diffResumes(original, result.finalResume);
+  const presentImprovementForReview = (original: ResumeData, improved: Improvement) => {
+    const changes = diffResumes(original, improved.resume);
     trackEvent("resume_optimized", {
-      mode: trackingMode,
-      overall_score: result.finalATSResult?.overallScore ?? result.finalScore,
+      mode: target.post ? "jd_optimize" : "self_optimize",
+      overall_score: improved.score,
       suggested_changes: changes.length,
     });
     if (changes.length === 0) {
       setPendingReview(null);
       setOptimizeNotice(
-        "The AI didn't find anything worth changing without inventing experience. Your resume is in good shape.",
+        "The AI couldn't make this better without inventing things, so nothing was changed. The fixes at the top need you: only you know what you did.",
       );
       setOptimizeDone(true);
       return;
     }
-    setPendingReview({
-      original,
-      optimized: result.finalResume,
-      atsResult: result.finalATSResult,
-      changes,
-    });
+    setPendingReview({ original, optimized: improved.resume, changes });
   };
 
   const handleApplyReview = (accepted: Set<string>) => {
     if (!activeReview) return;
-    const { original, optimized, atsResult: optimizedATS, changes } = activeReview;
-    const keptAll = accepted.size === changes.length;
-
+    const { original, optimized, changes } = activeReview;
+    // The score follows the resume, whichever changes they keep.
     handleResumeChange(applyResumeChanges(original, optimized, accepted));
-    if (keptAll && optimizedATS) {
-      // The AI's score was measured on exactly this resume.
-      setATSResult(optimizedATS);
-      setStaleScore(null);
-    } else {
-      // The score on screen now predates the resume; say so, don't fake one.
-      setPreviousScore(null);
-      setStaleScore(atsResult);
-    }
     setOptimizeDone(true);
     setPendingReview(null);
     trackEvent("optimize_review_applied", {
@@ -957,6 +905,9 @@ function App() {
       setResumeText(checked.text);
       setUploadedFileName(checked.fileName);
       extractedLinksRef.current = checked.links;
+      // The same job as in the check, so the editor shows the same score.
+      setJdText(checked.jobPost);
+      setTargetRole(checked.role);
       void parseResumeText(checked.text, checked.links, "instant_check");
       return true;
     };
@@ -1432,6 +1383,34 @@ function App() {
     }
   };
 
+  /* ── Score (worked out on the device, so it opens at once) ── */
+
+  const openScore = () => {
+    setError(null);
+    setOptimizeDone(false);
+    setOptimizeNotice(null);
+    setPreviousScore(null);
+    setStep("score");
+  };
+
+  const handleOpenScore = () => {
+    if (!resumeData) return;
+    trackEvent("ats_self_score_completed", {
+      overall_score: scoreResume(resumeData, target.post).total,
+    });
+    openScore();
+  };
+
+  /** They just gave a job post, so it replaces a role picked earlier. */
+  const scoreForJobPost = (resume: ResumeData) => {
+    setTargetRole(null);
+    trackEvent("ats_analysis_completed", {
+      mode: "ats",
+      overall_score: scoreResume(resume, jdText.trim()).total,
+    });
+    openScore();
+  };
+
   /* ── Analyze (ATS mode — resume + JD) ───────────────── */
 
   const handleAnalyze = async () => {
@@ -1459,6 +1438,11 @@ function App() {
       return;
     }
 
+    if (resumeData) {
+      scoreForJobPost(resumeData);
+      return;
+    }
+
     if (isRateLimited("analyze", 30000)) {
       const remaining = getRateLimitRemaining("analyze", 30000);
       setError(
@@ -1474,37 +1458,16 @@ function App() {
     const controller = getRequestController("analyze");
 
     try {
-      let parsed = resumeData;
-      if (!parsed) {
-        setLoadingMessage("Parsing your resume with AI...");
-        if (controller.signal.aborted) return;
-        parsed = await parseResumeFromText(
-          aiSettings,
-          sanitizeText(resumeText),
-          extractedLinksRef.current.length > 0
-            ? extractedLinksRef.current
-            : undefined,
-        );
-        if (controller.signal.aborted) return;
-        parsed = startNewResumeFrom(parsed);
-      }
-
-      setLoadingMessage("Running ATS analysis...");
-      const ats = await analyzeATSScore(
+      setLoadingMessage("Parsing your resume with AI...");
+      const parsed = await parseResumeFromText(
         aiSettings,
-        parsed,
-        sanitizeText(jdText),
-        controller.signal,
+        sanitizeText(resumeText),
+        extractedLinksRef.current.length > 0
+          ? extractedLinksRef.current
+          : undefined,
       );
       if (controller.signal.aborted) return;
-      trackEvent("ats_analysis_completed", {
-        mode: "ats",
-        overall_score: ats.overallScore,
-      });
-      setATSResult(ats);
-      setOptimizeDone(false);
-      setPreviousScore(null);
-      setStep("score");
+      scoreForJobPost(startNewResumeFrom(parsed));
     } catch (err) {
       if (err instanceof DOMException && err.name === "AbortError") return;
       resetCooldown("analyze");
@@ -1527,7 +1490,7 @@ function App() {
     if (step === "input") {
       handleBackToLanding();
     } else if (step === "score") {
-      setStep("input");
+      setStep(mode === "ats" ? "input" : "editor");
     } else if (step === "editor") {
       if (mode === "ats") {
         setStep("score");
@@ -1550,7 +1513,7 @@ function App() {
 
   /* ── Analyze Existing (from editor, with new JD) ───── */
 
-  const handleAnalyzeExisting = async () => {
+  const handleAnalyzeExisting = () => {
     if (!resumeData || !jdText.trim()) return;
 
     const jdValidation = validateJDText(jdText);
@@ -1559,136 +1522,13 @@ function App() {
       return;
     }
 
-    if (isRateLimited("analyze", 30000)) {
-      const remaining = getRateLimitRemaining("analyze", 30000);
-      setError(
-        `Please wait ${formatCooldown(remaining)} before analyzing again.`,
-      );
-      return;
-    }
-
-    setStep("analyzing");
-    setError(null);
-    setLoadingMessage("Running ATS analysis against new JD...");
-    recordAction("analyze");
-
-    const controller = getRequestController("analyze-existing");
-
-    try {
-      const ats = await analyzeATSScore(
-        aiSettings,
-        resumeData,
-        sanitizeText(jdText),
-        controller.signal,
-      );
-      if (controller.signal.aborted) return;
-      trackEvent("ats_analysis_completed", {
-        mode: "editor_reanalyze",
-        overall_score: ats.overallScore,
-      });
-      setATSResult(ats);
-      setOptimizeDone(false);
-      setPreviousScore(null);
-      setStep("score");
-    } catch (err) {
-      if (err instanceof DOMException && err.name === "AbortError") return;
-      resetCooldown("analyze");
-      setError(err instanceof Error ? err.message : "Analysis failed");
-      setStep("input");
-    } finally {
-      clearRequestController("analyze-existing");
-    }
+    scoreForJobPost(resumeData);
   };
 
-  /* ── Self ATS Score (no JD) ─────────────────────────── */
-
-  const handleSelfScore = async () => {
-    if (!resumeData) return;
-
-    if (isRateLimited("analyze", 30000)) {
-      const remaining = getRateLimitRemaining("analyze", 30000);
-      setError(
-        `Please wait ${formatCooldown(remaining)} before scoring again.`,
-      );
-      return;
-    }
-
-    setStep("analyzing");
-    setError(null);
-    setLoadingMessage("Running self ATS analysis...");
-    recordAction("analyze");
-
-    const controller = getRequestController("self-score");
-
-    try {
-      const ats = await selfATSScore(aiSettings, resumeData, controller.signal);
-      if (controller.signal.aborted) return;
-      trackEvent("ats_self_score_completed", {
-        overall_score: ats.overallScore,
-      });
-      setATSResult(ats);
-      setOptimizeDone(false);
-      setPreviousScore(null);
-      setStep("score");
-    } catch (err) {
-      if (err instanceof DOMException && err.name === "AbortError") return;
-      resetCooldown("analyze");
-      setError(err instanceof Error ? err.message : "Self scoring failed");
-      setStep("editor");
-    } finally {
-      clearRequestController("self-score");
-    }
-  };
-
-  /* ── Self Optimize (no JD) ──────────────────────────── */
-
-  const handleSelfOptimize = async () => {
-    if (!resumeData || !atsResult) return;
-
-    if (isRateLimited("optimize", 30000)) {
-      const remaining = getRateLimitRemaining("optimize", 30000);
-      setError(
-        `Please wait ${formatCooldown(remaining)} before optimizing again.`,
-      );
-      return;
-    }
-
-    setIsOptimizing(true);
-    setOptimizeDone(false);
-    setPreviousScore(atsResult.overallScore);
-    setError(null);
-    recordAction("optimize");
-
-    const controller = getRequestController("self-optimize");
-    abortRef.current = controller;
-
-    try {
-      const result = await selfOptimizeLoop(
-        aiSettings,
-        resumeData,
-        90,
-        2,
-        (p) => setOptimizeProgress({ ...p }),
-        controller.signal,
-      );
-
-      if (controller.signal.aborted) return;
-      presentOptimizationForReview(resumeData, result, "self_optimize");
-    } catch (err) {
-      if (err instanceof DOMException && err.name === "AbortError") return;
-      resetCooldown("optimize");
-      setError(err instanceof Error ? err.message : "Optimization failed");
-    } finally {
-      setIsOptimizing(false);
-      abortRef.current = null;
-      clearRequestController("self-optimize");
-    }
-  };
-
-  /* ── Optimize (with JD) ────────────────────────────── */
+  /* ── Improve with AI ───────────────────────────────── */
 
   const handleOptimize = async () => {
-    if (!resumeData || !atsResult) return;
+    if (!resumeData) return;
 
     if (isRateLimited("optimize", 30000)) {
       const remaining = getRateLimitRemaining("optimize", 30000);
@@ -1700,7 +1540,8 @@ function App() {
 
     setIsOptimizing(true);
     setOptimizeDone(false);
-    setPreviousScore(atsResult.overallScore);
+    setOptimizeNotice(null);
+    setPreviousScore(scoreResume(resumeData, target.post).total);
     setError(null);
     recordAction("optimize");
 
@@ -1708,18 +1549,13 @@ function App() {
     abortRef.current = controller;
 
     try {
-      const result = await optimizeResumeLoop(
-        aiSettings,
+      const improved = await improveResume(
         resumeData,
-        jdText,
-        95,
-        2,
-        (p) => setOptimizeProgress({ ...p }),
+        target.post,
         controller.signal,
       );
-
       if (controller.signal.aborted) return;
-      presentOptimizationForReview(resumeData, result, "jd_optimize");
+      presentImprovementForReview(resumeData, improved);
     } catch (err) {
       if (err instanceof DOMException && err.name === "AbortError") return;
       resetCooldown("optimize");
@@ -1739,52 +1575,6 @@ function App() {
 
   const handleEdit = useCallback(() => setStep("editor"), [setStep]);
 
-  const handleReAnalyze = async () => {
-    if (!resumeData) return;
-
-    if (isRateLimited("analyze", 30000)) {
-      const remaining = getRateLimitRemaining("analyze", 30000);
-      setError(
-        `Please wait ${formatCooldown(remaining)} before analyzing again.`,
-      );
-      return;
-    }
-
-    setStep("analyzing");
-    setError(null);
-    setLoadingMessage(
-      jdText.trim()
-        ? "Re-analyzing with ATS..."
-        : "Running self ATS analysis...",
-    );
-    setOptimizeDone(false);
-    setPreviousScore(null);
-    recordAction("analyze");
-
-    const controller = getRequestController("re-analyze");
-
-    try {
-      const ats = jdText.trim()
-        ? await analyzeATSScore(
-            aiSettings,
-            resumeData,
-            sanitizeText(jdText),
-            controller.signal,
-          )
-        : await selfATSScore(aiSettings, resumeData, controller.signal);
-      if (controller.signal.aborted) return;
-      setATSResult(ats);
-      setStep("score");
-    } catch (err) {
-      if (err instanceof DOMException && err.name === "AbortError") return;
-      resetCooldown("analyze");
-      setError(err instanceof Error ? err.message : "Re-analysis failed");
-      setStep("editor");
-    } finally {
-      clearRequestController("re-analyze");
-    }
-  };
-
   const handleNewJD = useCallback(() => newJD(), [newJD]);
   const handleStartOver = useCallback(() => {
     if (
@@ -1801,11 +1591,7 @@ function App() {
       "pdf-upload",
       "parse-resume",
       "analyze",
-      "analyze-existing",
       "optimize",
-      "self-optimize",
-      "self-score",
-      "re-analyze",
       "cover-letter",
     ]) {
       abortRequestController(key);
@@ -2024,19 +1810,6 @@ function App() {
                         <Mail size={14} />
                         <span>{t("header.coverLetter")}</span>
                       </button>
-                      {jdText.trim() && (
-                        <button
-                          className="settings-menu-item"
-                          role="menuitem"
-                          onClick={() => {
-                            setIsSettingsMenuOpen(false);
-                            handleReAnalyze();
-                          }}
-                        >
-                          <Search size={14} />
-                          <span>{t("header.reAnalyze")}</span>
-                        </button>
-                      )}
                       <button
                         className="settings-menu-item"
                         role="menuitem"
@@ -2302,9 +2075,8 @@ function App() {
                 {resumeData && (
                   <LiveScoreBadge
                     resume={resumeData}
-                    jobKeywords={liveScoreKeywords}
-                    onFullScore={jdText.trim() ? handleReAnalyze : handleSelfScore}
-                    fullScoreDisabled={isAnalyzeCoolingDown}
+                    onOpenScore={handleOpenScore}
+                    onPasteJobPost={handleNewJD}
                   />
                 )}
               </>
@@ -2354,22 +2126,13 @@ function App() {
                 <>
                   <button
                     className="header-btn flow-btn"
-                    onClick={handleSelfScore}
-                    disabled={isAnalyzeCoolingDown}
-                    title={
-                      isAnalyzeCoolingDown
-                        ? `AI cooldown — available in ${formatCooldown(analyzeCooldownRemaining)}`
-                        : "Self ATS Score"
-                    }
-                    aria-label="Self ATS Score"
+                    onClick={handleOpenScore}
+                    title="See your score and what to fix"
+                    aria-label={t("header.selfScore")}
                     data-tour="self-score"
                   >
                     <Trophy size={14} />
-                    <span>
-                      {isAnalyzeCoolingDown
-                        ? `${t("header.selfScore")} (${formatCooldown(analyzeCooldownRemaining)})`
-                        : t("header.selfScore")}
-                    </span>
+                    <span>{t("header.selfScore")}</span>
                   </button>
 
                   <button
@@ -2485,10 +2248,9 @@ function App() {
         )}
 
         {/* ═══ SCORE STEP ═══ */}
-        {step === "score" && atsResult && resumeData && (
+        {step === "score" && resumeData && (
           <ScoreScreen
             handleOptimize={handleOptimize}
-            handleSelfOptimize={handleSelfOptimize}
             handleStopOptimize={handleStopOptimize}
             handleEdit={handleEdit}
             handleExportDocx={exportDocx}
@@ -2501,11 +2263,10 @@ function App() {
             setShowMobileResumePreview={setShowMobileResumePreview}
             isExporting={isExporting}
             handleBack={handleBackNavigation}
+            onPasteJobPost={handleNewJD}
             reviewChanges={activeReview?.changes ?? null}
             onApplyReview={handleApplyReview}
             onDiscardReview={handleDiscardReview}
-            scoreIsStale={scoreIsStale}
-            onRescore={handleReAnalyze}
             optimizeNotice={optimizeNotice}
             onShareImprovement={(from, to) =>
               setShareCard({ placement: "after-improvement", improvement: { from, to } })

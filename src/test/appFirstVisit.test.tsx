@@ -3,8 +3,12 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { useAppStore } from "../store/appStore";
+import { AVERAGE_IN_EDITOR } from "../scoring/fixtures/editorResumes";
+import { AVERAGE } from "../scoring/fixtures/plainResumes";
+import { checkResume } from "../scoring/instantCheck";
+import { readPlainResume } from "../scoring/plainText";
+import { findRole } from "../scoring/roles";
 import { createEmptyResume } from "../types/resume";
-import type { ATSResult } from "../utils/aiService";
 import { getRateLimitRemaining, recordAction, resetCooldown } from "../utils/rateLimiter";
 
 const auth = vi.hoisted(() => ({
@@ -96,7 +100,7 @@ beforeEach(() => {
   auth.openSignIn.mockClear();
   parse.mockReset().mockResolvedValue(createEmptyResume());
   resetCooldown("analyze");
-  useAppStore.setState({ step: "landing", mode: null, resumeData: null, activeResumeId: null, error: null });
+  useAppStore.setState({ step: "landing", mode: null, resumeData: null, activeResumeId: null, error: null, jdText: "", targetRole: null });
   setScreen(1280);
   visit("/app/");
   URL.createObjectURL = vi.fn(() => "blob:resume");
@@ -161,7 +165,13 @@ describe("choosing a tool before signing in", () => {
 });
 
 describe("coming from the instant check", () => {
-  const checked = { text: "Asha Rao asha@example.com ".repeat(10), links: ["https://github.com/asha"], fileName: null };
+  const checked = {
+    text: "Asha Rao asha@example.com ".repeat(10),
+    links: ["https://github.com/asha"],
+    fileName: null,
+    role: null,
+    jobPost: "",
+  };
 
   it("opens the checked resume in the editor after Google sign-in", async () => {
     saveCheckedResume(checked, Date.now());
@@ -178,6 +188,26 @@ describe("coming from the instant check", () => {
     expect(parse).toHaveBeenCalledTimes(1);
     expect(parse.mock.calls[0].slice(1)).toEqual([checked.text.trim(), checked.links]);
     expect(readCheckedResume(Date.now())).toBeNull();
+  });
+
+  it("shows the same score in the editor as the free check did", async () => {
+    parse.mockResolvedValue(AVERAGE_IN_EDITOR);
+    saveCheckedResume({ ...checked, text: AVERAGE, role: "data-analyst" }, Date.now());
+    auth.user = USER;
+    visit("/app/?mode=edit&from=check");
+    render(<App />);
+    const { total } = checkResume(readPlainResume(AVERAGE, checked.links), findRole("data-analyst")!.post);
+    expect(await screen.findByRole("button", { name: new RegExp(`Live check: ${total} out of 100`) })).toBeInTheDocument();
+  });
+
+  it("keeps the job post that was pasted in the free check", async () => {
+    useAppStore.setState({ targetRole: "data-analyst" });
+    saveCheckedResume({ ...checked, jobPost: "Must have: Python, SQL." }, Date.now());
+    auth.user = USER;
+    visit("/app/?mode=edit&from=check");
+    render(<App />);
+    await waitFor(() => expect(useAppStore.getState().step).toBe("editor"));
+    expect(useAppStore.getState()).toMatchObject({ jdText: "Must have: Python, SQL.", targetRole: null });
   });
 
   it("opens sign-in inside Instagram too, because another browser wouldn't have the resume", () => {
@@ -290,22 +320,7 @@ describe("the guide", () => {
 });
 
 describe("asking for feedback on the score screen", () => {
-  const part = { score: 60, matched: [], missing: [], suggestions: [], feedback: "" };
-  const result = (overallScore: number) =>
-    ({
-      overallScore,
-      breakdown: {
-        keywordMatch: part,
-        skillsAlignment: part,
-        experienceRelevance: part,
-        formatting: part,
-        impact: part,
-      },
-      topSuggestions: [],
-      summaryVerdict: "",
-    }) as unknown as ATSResult;
-  const score = (n: number) =>
-    act(() => useAppStore.setState({ resumeData: createEmptyResume(), atsResult: result(n), step: "score" }));
+  const openScore = () => act(() => useAppStore.setState({ resumeData: createEmptyResume(), step: "score" }));
   const panel = () => screen.queryByLabelText("Feedback and Ratings");
 
   it("skips the first score on a phone, then may ask", async () => {
@@ -313,10 +328,10 @@ describe("asking for feedback on the score screen", () => {
     auth.user = USER;
     render(<App />);
     await wait(50);
-    score(61);
+    openScore();
     expect(panel()).not.toBeInTheDocument();
     act(() => useAppStore.setState({ step: "input" }));
-    score(74);
+    openScore();
     expect(panel()).toBeInTheDocument();
   });
 
@@ -324,9 +339,9 @@ describe("asking for feedback on the score screen", () => {
     auth.user = USER;
     render(<App />);
     await wait(50);
-    score(61);
+    openScore();
     act(() => useAppStore.setState({ step: "input" }));
-    score(74);
+    openScore();
     expect(panel()).not.toBeInTheDocument();
   });
 });

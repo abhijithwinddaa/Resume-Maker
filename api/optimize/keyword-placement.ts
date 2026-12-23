@@ -2,14 +2,10 @@ import { flushServerErrors } from "../../src/server/errorReporting.js";
 import { callServerAI } from "../../src/server/aiRuntime.js";
 import { redactContactForAI } from "../../src/server/aiRedaction.js";
 import { extractJSON } from "../../src/server/aiParsing.js";
-import {
-  isItemGrounded,
-  isKnown,
-  knownTerms,
-  knownTermsFromText,
-  resumeContentText,
-  termsIn,
-} from "../../src/server/groundedTerms.js";
+import { isItemGrounded, knownTermsFromText, ungroundedTerms } from "../../src/server/groundedTerms.js";
+import { hardSkillsIn } from "../../src/scoring/evidence.js";
+import { findEntry } from "../../src/scoring/taxonomy.js";
+import { tokenize } from "../../src/scoring/text.js";
 import { numbersGrounded } from "../../src/utils/quantify.js";
 import type { ResumeData } from "../../src/types/resume.js";
 import { authenticateClerkRequest } from "../../src/server/requestAuth.js";
@@ -53,9 +49,8 @@ For each missing keyword provided, examine the resume's experience and projects 
 Rules:
 - Suggest MAX 2 placements per keyword. If no entry shows evidence for it, return an empty array for that keyword.
 - Only suggest placements in "experience" or "projects" sections.
-- "editType": "rewrite" means replacing an existing bullet. "editType": "new" means adding a new bullet.
-- For "rewrite", preserve the original meaning and metrics, just integrate the keyword naturally.
-- For "new", write a concise bullet that only makes explicit what the entry already shows — no new responsibilities, tools, or outcomes.
+- Only rewrite an existing bullet whose own words show the evidence. Preserve its meaning and metrics, just integrate the keyword naturally. Never write a new bullet.
+- Never name another tool or skill in the rewrite that the same entry doesn't already mention.
 - Never introduce a number (metric, percentage, count, duration) that does not already appear in the resume.
 - The "reason" field must be a one-sentence explanation of why this placement works.
 - Output ONLY valid JSON matching the schema below. No markdown, no code fences, no extra text.
@@ -67,7 +62,7 @@ Response schema:
       {
         "section": "experience" | "projects",
         "index": number,
-        "editType": "rewrite" | "new",
+        "editType": "rewrite",
         "bulletIndex": number,
         "originalText": "string",
         "suggestedText": "string",
@@ -84,7 +79,7 @@ type PlacementSection = (typeof SECTIONS)[number];
 interface PlacementSuggestion {
   section: PlacementSection;
   index: number;
-  editType: "rewrite" | "new";
+  editType: "rewrite";
   bulletIndex: number;
   originalText: string;
   suggestedText: string;
@@ -92,13 +87,17 @@ interface PlacementSuggestion {
   reason: string;
 }
 
+/** "pandas" is a tool, although it is written like an ordinary word. */
+const isLowercaseTool = (keyword: string) => /^[a-z]/.test(findEntry(tokenize(keyword).join(" "))?.name ?? "");
+
 const squash = (s: string) => s.replace(/\s+/g, " ").trim();
 
 /**
- * Keep only suggestions that point at a real bullet and add nothing the
- * resume does not already show: numbers must come from the resume, and so must
- * tools — except the suggestion's own keyword, and only when the same
- * experience/project entry already mentions it (or a close form).
+ * Keep only suggestions that rewrite a real bullet and add nothing the same
+ * job or project does not already show: no numbers, tools or other skills. The
+ * suggestion's own keyword is allowed when it describes the work ("data
+ * cleaning"), but a tool's name must already be there. Which tool was used is
+ * something only the person knows.
  */
 export function validateKeywordSuggestions(
   raw: unknown,
@@ -106,9 +105,6 @@ export function validateKeywordSuggestions(
 ): Record<string, PlacementSuggestion[]> {
   const result: Record<string, PlacementSuggestion[]> = {};
   if (!raw || typeof raw !== "object") return result;
-
-  const contentText = resumeContentText(resume).join("\n");
-  const known = knownTerms(resume);
 
   for (const [key, list] of Object.entries(raw as Record<string, unknown>)) {
     result[key] = [];
@@ -120,6 +116,8 @@ export function validateKeywordSuggestions(
       const section = s.section as PlacementSection;
       const entries = (resume[section] || []) as Array<{
         bullets?: string[];
+        title?: string;
+        role?: string;
         techStack?: string;
       }>;
       const index = s.index;
@@ -128,31 +126,34 @@ export function validateKeywordSuggestions(
       if (!entry) continue;
       const bullets = Array.isArray(entry.bullets) ? entry.bullets : [];
 
-      const editType = s.editType === "new" ? "new" : s.editType === "rewrite" ? "rewrite" : null;
-      if (!editType) continue;
+      // A new line has no line of the person's behind it, so it would be a guess.
+      if (s.editType !== "rewrite") continue;
       const bulletIndex = typeof s.bulletIndex === "number" ? s.bulletIndex : -1;
       if (typeof s.suggestedText !== "string" || !s.suggestedText.trim()) continue;
       const originalText = typeof s.originalText === "string" ? s.originalText : "";
-      if (editType === "rewrite") {
-        if (!Number.isInteger(bulletIndex) || bulletIndex < 0 || bulletIndex >= bullets.length) continue;
-        if (squash(originalText) !== squash(bullets[bulletIndex] || "")) continue;
-      }
-
-      if (!numbersGrounded(s.suggestedText, [contentText])) continue;
+      if (!Number.isInteger(bulletIndex) || bulletIndex < 0 || bulletIndex >= bullets.length) continue;
+      if (squash(originalText) !== squash(bullets[bulletIndex] || "")) continue;
 
       const keyword = typeof s.keyword === "string" && s.keyword.trim() ? s.keyword : key;
-      const entryKnown = knownTermsFromText([...bullets, entry.techStack || ""]);
-      const keywordShown = isItemGrounded(keyword, entryKnown);
-      const keywordKnown = knownTermsFromText([keyword]);
-      const invented = [...new Set(termsIn(s.suggestedText))].filter((t) =>
-        isKnown(t, keywordKnown) ? !keywordShown : !isKnown(t, known),
-      );
-      if (invented.length) continue;
+      const entryTexts = [...bullets, entry.title || "", entry.role || ""];
+      const techStack = entry.techStack || "";
+      if (!numbersGrounded(s.suggestedText, [...entryTexts, techStack])) continue;
+
+      const entryKnown = knownTermsFromText([...entryTexts, techStack]);
+      if (isLowercaseTool(keyword) && !isItemGrounded(keyword, entryKnown)) continue;
+      if (ungroundedTerms(s.suggestedText, entryKnown).length > 0) continue;
+
+      const allowed = hardSkillsIn([
+        ...[...entryTexts, keyword].map((text) => ({ kind: "other" as const, text })),
+        { kind: "skills", text: techStack },
+      ]);
+      const named = hardSkillsIn([{ kind: "other", text: s.suggestedText }]);
+      if ([...named].some((skill) => !allowed.has(skill))) continue;
 
       result[key].push({
         section,
         index,
-        editType,
+        editType: "rewrite",
         bulletIndex,
         originalText,
         suggestedText: s.suggestedText,

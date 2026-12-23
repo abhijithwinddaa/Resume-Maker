@@ -1,26 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { createEmptyResume, type ResumeData } from "../types/resume";
-import type { ATSResult } from "../utils/aiService";
+import { scoreResume } from "../scoring/scoreResume";
 import { buildOptimizePrompt } from "../utils/optimizePrompt";
 import { buildSelfOptimizePrompt } from "../utils/selfOptimizePrompt";
 import { finalizeOptimizedResume } from "../server/aiParsing";
 import { redactContactForAI } from "../server/aiRedaction";
-
-function atsResult(): ATSResult {
-  const item = { score: 60, weight: 20, feedback: "ok" };
-  return {
-    overallScore: 60,
-    summaryVerdict: "",
-    topSuggestions: [],
-    breakdown: {
-      keywordMatch: { ...item, missingKeywords: ["Kubernetes", "Kafka"] },
-      skillsAlignment: { ...item, missingSkills: ["GraphQL"] },
-      experienceRelevance: item,
-      formatting: item,
-      impact: item,
-    },
-  };
-}
 
 function resume(): ResumeData {
   return {
@@ -59,9 +43,10 @@ function resume(): ResumeData {
 }
 
 describe("optimize prompts stay truthful", () => {
+  const post = "Needs Kubernetes and Kafka.";
   const prompts = [
-    buildOptimizePrompt(resume(), "Needs Kubernetes and Kafka.", atsResult(), 1),
-    buildSelfOptimizePrompt(resume(), atsResult(), 1),
+    buildOptimizePrompt(resume(), post, scoreResume(resume(), post), 1),
+    buildSelfOptimizePrompt(resume(), scoreResume(resume(), ""), 1),
   ];
 
   it("no longer orders every missing keyword into the resume", () => {
@@ -72,10 +57,10 @@ describe("optimize prompts stay truthful", () => {
     }
   });
 
-  it("only allows a missing keyword where the resume already shows evidence", () => {
+  it("never lets one entry borrow a skill from elsewhere in the resume", () => {
     for (const prompt of prompts) {
-      expect(prompt).toMatch(/only where the existing resume already shows evidence/i);
-      expect(prompt).toMatch(/leave it out/i);
+      expect(prompt).toMatch(/never add a tool, platform or skill\*\* the same entry doesn't mention/i);
+      expect(prompt).toMatch(/NEVER ADD THESE, THE CANDIDATE DECIDES/);
     }
   });
 
@@ -100,12 +85,24 @@ describe("finalizeOptimizedResume guards against invented metrics", () => {
   it("keeps a rewording whose numbers all come from the original", () => {
     const rewritten = resume();
     rewritten.experience[0].bullets[0] =
+      "Engineered REST APIs handling 2M requests/day";
+
+    const result = finalizeOptimizedResume(rewritten, resume());
+
+    expect(result.experience[0].bullets[0]).toBe(
+      "Engineered REST APIs handling 2M requests/day",
+    );
+  });
+
+  it("doesn't tie a skill from the summary to a job that never mentions it", () => {
+    const rewritten = resume();
+    rewritten.experience[0].bullets[0] =
       "Engineered Node.js REST APIs handling 2M requests/day";
 
     const result = finalizeOptimizedResume(rewritten, resume());
 
     expect(result.experience[0].bullets[0]).toBe(
-      "Engineered Node.js REST APIs handling 2M requests/day",
+      "Built REST APIs serving 2M requests/day",
     );
   });
 

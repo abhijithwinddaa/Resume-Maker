@@ -1,19 +1,10 @@
-import type { ResumeData } from "../types/resume.js";
-import { analyzeBullet } from "../utils/bulletCoach.js";
-import { calculateCompleteness } from "../utils/exportValidation.js";
 import {
-  buildEvidence,
   matchRequirement,
   type EvidenceKind,
   type MatchResult,
   type ResumeEvidence,
 } from "./evidence.js";
-import {
-  extractRequirements,
-  type ExtractOptions,
-  type Priority,
-  type Requirement,
-} from "./extractRequirements.js";
+import type { Priority, Requirement } from "./extractRequirements.js";
 
 /**
  * The job match score, computed entirely in code. Same resume and job
@@ -69,16 +60,6 @@ function requirementWeight(requirement: Requirement): number {
     : PRIORITY_WEIGHT[requirement.priority];
 }
 
-function bulletQuality(resume: ResumeData): number {
-  const bullets = [
-    ...(resume.showExperience ? resume.experience : []).flatMap((e) => e.bullets),
-    ...resume.projects.flatMap((p) => p.bullets),
-  ].filter((bullet) => bullet.trim());
-  if (bullets.length === 0) return 0;
-  const total = bullets.reduce((sum, bullet) => sum + analyzeBullet(bullet).score, 0);
-  return (total / (bullets.length * 3)) * 100;
-}
-
 export function matchRequirements(
   requirements: Requirement[],
   evidence: ResumeEvidence,
@@ -97,21 +78,6 @@ export function matchRequirements(
       ...(match.typo ? { typo: match.typo } : {}),
     };
   });
-}
-
-export function scoreMatch(
-  resume: ResumeData,
-  jobDescription: string,
-  options: ExtractOptions = {},
-): MatchScore {
-  return combineScore(
-    matchRequirements(
-      extractRequirements(jobDescription, options),
-      buildEvidence(resume),
-    ),
-    bulletQuality(resume),
-    calculateCompleteness(resume).percentage,
-  );
 }
 
 /** Puts the parts together. `bullets` and `completeness` are 0 to 100. */

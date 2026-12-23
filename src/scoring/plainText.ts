@@ -99,13 +99,21 @@ function cleanLine(raw: string): string {
 
 function sectionFor(label: string): SectionName | null {
   if (words(label).length > 5 || label.length > 45) return null;
-  const letters = label
-    .toLowerCase()
-    .replace(/&|\+|\//g, " and ")
-    .replace(/[^a-z]+/g, "");
-  if (!letters) return null;
-  return HEADINGS.find(([, pattern]) => pattern.test(letters))?.[0] ?? null;
+  const spelled = label.toLowerCase().replace(/&|\+|\//g, " and ");
+  const whole = matchHeading(spelled);
+  if (whole) return whole;
+  // "Projects & Internships": two headings in one goes by the first.
+  const parts = spelled.split(/\band\b/).map(matchHeading);
+  return parts.length > 1 && parts.every(Boolean) ? parts[0] : null;
 }
+
+function matchHeading(label: string): SectionName | null {
+  const letters = label.replace(/[^a-z]+/g, "");
+  return (letters && HEADINGS.find(([, pattern]) => pattern.test(letters))?.[0]) || null;
+}
+
+/** Would someone, or some software, know this as a resume heading? */
+export const isKnownHeading = (label: string): boolean => sectionFor(cleanLine(label)) !== null;
 
 interface Heading {
   section: SectionName;

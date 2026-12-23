@@ -6,7 +6,7 @@ AI-powered resume builder, ATS scorer, optimizer, and editor built with React, C
 
 - Upload a PDF resume, extract text, and fall back to OCR for image-based files.
 - Parse resumes into structured sections with AI.
-- Run ATS scoring against a target job description or run a self-score without a JD.
+- Score a resume for a picked role or a pasted job description. The score is worked out in code (`src/scoring/`), without AI, and the free check at `/check/` and the editor use the same rules.
 - Auto-optimize resume content in iterative loops.
 - Edit with live preview, section ordering, template customization, and export to PDF or DOCX.
 - Manage multiple saved resumes instead of a single profile.
@@ -140,7 +140,6 @@ For admin remove controls, ensure the Supabase token template includes at least 
 ## Vercel Notes
 
 - All AI requests go through authenticated Vercel Functions:
-  - [`api/ats/analyze.ts`](./api/ats/analyze.ts)
   - [`api/optimize/rewrite.ts`](./api/optimize/rewrite.ts)
   - [`api/parse/resume.ts`](./api/parse/resume.ts)
   - [`api/detect/template.ts`](./api/detect/template.ts)

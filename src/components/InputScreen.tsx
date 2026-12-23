@@ -267,19 +267,10 @@ export const InputScreen: React.FC<InputScreenProps> = ({
                 className="analyze-btn"
                 data-tour="primary-action"
                 onClick={handleAnalyzeExisting}
-                disabled={!jdText.trim() || isAnalyzeCoolingDown}
+                disabled={!jdText.trim()}
               >
-                {isAnalyzeCoolingDown ? (
-                  <>
-                    <Clock size={18} />
-                    Wait {formatCooldown(analyzeCooldownRemaining)}
-                  </>
-                ) : (
-                  <>
-                    <Search size={18} />
-                    Analyze with JD
-                  </>
-                )}
+                <Search size={18} />
+                Score for this job
               </button>
             ) : (
               <button

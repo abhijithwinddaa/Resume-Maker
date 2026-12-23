@@ -1,5 +1,15 @@
-import { optionList, type Fix, type InstantCheck } from "../scoring/instantCheck";
+import type { Fix, InstantCheck } from "../scoring/instantCheck";
 import type { RequirementResult } from "../scoring/score";
+import {
+  NO_SKILLS_NOTE,
+  PART_LABELS,
+  SKILL_GROUPS,
+  bandOf,
+  cappedNote,
+  comparedWith,
+  hasSkills,
+  toShares,
+} from "../scoring/wording";
 
 /* Builds the result. Resume text is only ever set as text, never as HTML. */
 
@@ -15,25 +25,6 @@ function el<K extends keyof HTMLElementTagNameMap>(
   for (const child of children) if (child) node.append(child);
   return node;
 }
-
-export function bandOf(total: number): { id: "low" | "middle" | "high"; label: string } {
-  if (total >= 70) return { id: "high", label: "Strong for this role" };
-  if (total >= 40) return { id: "middle", label: "Getting there" };
-  return { id: "low", label: "A lot to fix, so start small" };
-}
-
-/** Whole percentages that always add up to 100. */
-export function toShares(weights: number[]): number[] {
-  const all = weights.reduce((sum, w) => sum + w, 0);
-  const edges = weights.map((_, i) => Math.round((weights.slice(0, i + 1).reduce((a, b) => a + b, 0) / all) * 100));
-  return edges.map((edge, i) => edge - (edges[i - 1] ?? 0));
-}
-
-const PART_LABELS: Record<string, string> = {
-  keywords: "Skills this role asks for",
-  bullets: "How you describe your work",
-  completeness: "Contact details and sections",
-};
 
 function ring(total: number): SVGSVGElement {
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -70,7 +61,7 @@ function skillGroup(
   title: string,
   note: string,
   skills: RequirementResult[],
-  nameOf: (skill: RequirementResult) => string,
+  label: (skill: RequirementResult) => string,
 ): HTMLElement | null {
   if (skills.length === 0) return null;
   return el(
@@ -82,7 +73,7 @@ function skillGroup(
       "ul",
       { class: "ck-chips" },
       ...skills.map((skill) =>
-        el("li", {}, nameOf(skill), skill.priority === "nice" && el("small", {}, " optional")),
+        el("li", {}, label(skill), skill.priority === "nice" && el("small", {}, " optional")),
       ),
     ),
   );
@@ -101,9 +92,7 @@ export interface ResultOptions {
 
 export function renderResult({ check, roleLabel, foundSections, continueHref, continueNote, picker }: ResultOptions): DocumentFragment {
   const band = bandOf(check.total);
-  const { shown, listed, misspelled, missing } = check.skills;
-  const hasSkills = shown.length + listed.length + misspelled.length + missing.length > 0;
-  const written = (skill: RequirementResult) => skill.via ?? skill.name;
+  const named = hasSkills(check);
 
   const fragment = document.createDocumentFragment();
   fragment.append(
@@ -119,29 +108,15 @@ export function renderResult({ check, roleLabel, foundSections, continueHref, co
         picker,
       ),
     ),
-    el(
-      "p",
-      { class: "ck-note" },
-      roleLabel
-        ? "Compared with what fresher posts for this role usually ask for. This is our own score, not any company's."
-        : "Compared with the job post you pasted. This is our own score, not any company's.",
-    ),
+    el("p", { class: "ck-note" }, comparedWith(roleLabel)),
   );
-  if (!hasSkills) {
-    fragment.append(
-      el("p", { class: "ck-warn" }, "We didn't recognise any skills in this job post, so the score only covers how your resume is written."),
-    );
-  }
+  if (!named) fragment.append(el("p", { class: "ck-warn" }, NO_SKILLS_NOTE));
   if (!foundSections) {
     fragment.append(
       el("p", { class: "ck-warn" }, "We couldn't find headings like Skills or Projects, so this score may be off."),
     );
   }
-  if (check.capped) {
-    fragment.append(
-      el("p", { class: "ck-warn" }, `Held at ${check.total}: most of the must-have skills for this role aren't in your resume.`),
-    );
-  }
+  if (check.capped) fragment.append(el("p", { class: "ck-warn" }, cappedNote(check.total)));
 
   fragment.append(el("h3", {}, "Fix these first"));
   fragment.append(
@@ -159,21 +134,12 @@ export function renderResult({ check, roleLabel, foundSections, continueHref, co
     ),
   );
 
-  if (hasSkills) {
+  if (named) {
     fragment.append(el("h3", {}, "Skills for this role"));
-    for (const group of [
-      skillGroup("shown", "Shown in your work", "You named these in a project or a job.", shown, written),
-      skillGroup("listed", "Only listed", "An interviewer will ask where you used these.", listed, written),
-      skillGroup(
-        "misspelled",
-        "Check the spelling",
-        "A search for the right name won't find these.",
-        misspelled,
-        (skill) => `${skill.typo} → ${written(skill)}`,
-      ),
-      skillGroup("missing", "Not found", "Add one only if you have really used it.", missing, optionList),
-    ])
+    for (const { id, title, note, label } of SKILL_GROUPS) {
+      const group = skillGroup(id, title, note, check.skills[id], label);
       if (group) fragment.append(group);
+    }
   }
 
   const shares = toShares(check.parts.map((part) => part.weight));

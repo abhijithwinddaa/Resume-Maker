@@ -74,4 +74,17 @@ describe("validateKeywordSuggestions", () => {
     const ok = { ...base, keyword: "docker", suggestedText: "Deployed containerised Docker services" };
     expect(validateKeywordSuggestions({ docker: [ok] }, resume).docker).toHaveLength(1);
   });
+
+  it("doesn't guess where a skill in lowercase letters was used", () => {
+    const suggest = (keyword: string, suggestedText: string) =>
+      validateKeywordSuggestions({ [keyword]: [{ ...base, keyword, suggestedText }] }, resume)[keyword];
+    expect(suggest("pandas", "Deployed services with Docker using pandas")).toHaveLength(0);
+    // Another tool may not slip in along with the keyword.
+    expect(suggest("Containers", "Deployed containers with Docker and pandas")).toHaveLength(0);
+    expect(suggest("Containers", "Deployed containers with Docker")).toHaveLength(1);
+  });
+
+  it("drops a new line: with no line behind it, it would be a guess", () => {
+    expect(run([{ ...base, editType: "new", suggestedText: "Used Docker for deployments" }])).toHaveLength(0);
+  });
 });

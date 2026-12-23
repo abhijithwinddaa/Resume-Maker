@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { tokenizeText } from "../utils/textFormatter.tsx";
+import { tokenizeText } from "../utils/formatTokens";
 
 describe("tokenizeText", () => {
   it("returns literal text when no markers", () => {

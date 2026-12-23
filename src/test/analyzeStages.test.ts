@@ -17,15 +17,4 @@ describe("getAnalyzeStage", () => {
   it("moves to understanding the resume while parsing", () => {
     expect(getAnalyzeStage("Parsing your resume with AI (preserving all links)...").current).toBe(1);
   });
-
-  it("moves to scoring for JD, self, and re-analysis", () => {
-    for (const msg of [
-      "Running ATS analysis...",
-      "Running self ATS analysis...",
-      "Re-analyzing with ATS...",
-      "Running ATS analysis against new JD...",
-    ]) {
-      expect(getAnalyzeStage(msg).current).toBe(2);
-    }
-  });
 });

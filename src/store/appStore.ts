@@ -1,6 +1,7 @@
 import { create } from "zustand";
+import { findRole } from "../scoring/roles";
 import type { ResumeData } from "../types/resume";
-import type { ATSResult, KeywordSuggestion, OptimizeProgress } from "../utils/aiService";
+import type { KeywordSuggestion } from "../utils/aiService";
 import type { TemplateId, TemplateCustomization } from "../types/templates";
 import { DEFAULT_CUSTOMIZATION } from "../types/templates";
 import type { AISettings } from "../types/aiSettings";
@@ -61,10 +62,10 @@ interface AppState {
   mode: AppMode;
   resumeText: string;
   jdText: string;
+  /** The role picked from the list. It wins over jdText; null means use jdText. */
+  targetRole: string | null;
   resumeData: ResumeData | null;
-  atsResult: ATSResult | null;
   isOptimizing: boolean;
-  optimizeProgress: OptimizeProgress | null;
   previousScore: number | null;
   loadingMessage: string;
   error: string | null;
@@ -122,12 +123,11 @@ interface AppState {
   setMode: (mode: AppMode) => void;
   setResumeText: (text: string) => void;
   setJdText: (text: string) => void;
+  setTargetRole: (roleId: string | null) => void;
   setResumeData: (data: ResumeData | null, recordHistory?: boolean) => void;
   /** Load a different resume: sets the data AND resets undo history. */
   loadResume: (data: ResumeData | null) => void;
-  setATSResult: (result: ATSResult | null) => void;
   setIsOptimizing: (v: boolean) => void;
-  setOptimizeProgress: (p: OptimizeProgress | null) => void;
   setPreviousScore: (s: number | null) => void;
   setLoadingMessage: (msg: string) => void;
   setError: (err: string | null) => void;
@@ -221,6 +221,14 @@ function loadCustomization(): TemplateCustomization {
   return DEFAULT_CUSTOMIZATION;
 }
 
+function loadTargetRole(): string | null {
+  try {
+    return findRole(localStorage.getItem("target-role"))?.id ?? null;
+  } catch {
+    return null;
+  }
+}
+
 function loadExportPageMode(): ExportPageMode {
   try {
     const saved = localStorage.getItem("export-page-mode");
@@ -244,10 +252,9 @@ export const useAppStore = create<AppState>((set, get) => ({
   mode: null,
   resumeText: "",
   jdText: "",
+  targetRole: loadTargetRole(),
   resumeData: null,
-  atsResult: null,
   isOptimizing: false,
-  optimizeProgress: null,
   previousScore: null,
   loadingMessage: "",
   error: null,
@@ -285,6 +292,17 @@ export const useAppStore = create<AppState>((set, get) => ({
   setMode: (mode) => set({ mode }),
   setResumeText: (resumeText) => set({ resumeText }),
   setJdText: (jdText) => set({ jdText }),
+  setTargetRole: (targetRole) => {
+    safeSet("target-role", targetRole ?? "");
+    // Gains and suggestions that were for another job no longer mean anything.
+    set({
+      targetRole,
+      previousScore: null,
+      optimizeDone: false,
+      keywordSuggestions: null,
+      activeKeyword: null,
+    });
+  },
   setResumeData: (data, recordHistory = true) => {
     const state = get();
     if (recordHistory && state.resumeData && data) {
@@ -302,9 +320,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       history: { past: [], future: [] },
       loadEpoch: state.loadEpoch + 1,
     })),
-  setATSResult: (atsResult) => set({ atsResult }),
   setIsOptimizing: (isOptimizing) => set({ isOptimizing }),
-  setOptimizeProgress: (optimizeProgress) => set({ optimizeProgress }),
   setPreviousScore: (previousScore) => set({ previousScore }),
   setLoadingMessage: (loadingMessage) => set({ loadingMessage }),
   setError: (error) => set({ error }),
@@ -477,8 +493,6 @@ export const useAppStore = create<AppState>((set, get) => ({
       step: "landing",
       mode: null,
       resumeData: null,
-      atsResult: null,
-      optimizeProgress: null,
       error: null,
       previousScore: null,
       optimizeDone: false,
@@ -503,8 +517,6 @@ export const useAppStore = create<AppState>((set, get) => ({
   newJD: () =>
     set({
       jdText: "",
-      atsResult: null,
-      optimizeProgress: null,
       error: null,
       previousScore: null,
       optimizeDone: false,
@@ -512,5 +524,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       step: "input",
       mode: "ats",
       coverLetter: null,
+      keywordSuggestions: null,
+      activeKeyword: null,
     }),
 }));
